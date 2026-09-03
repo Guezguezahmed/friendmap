@@ -1,5 +1,7 @@
 # FriendMap — Live Location Sharing System (React Native + NestJS)
 
+[![FriendMap CI](https://github.com/Guezguezahmed/friendmap/actions/workflows/ci.yml/badge.svg)](https://github.com/Guezguezahmed/friendmap/actions/workflows/ci.yml)
+
 A high-performance, real-time live location sharing mobile application built with **React Native** (Expo, TypeScript), **NestJS** (TypeScript `strict`), **Prisma**, **PostgreSQL**, **Redis**, and **Socket.IO**.
 
 ---
