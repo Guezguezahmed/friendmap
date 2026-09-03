@@ -121,25 +121,33 @@ erDiagram
 
 ## 4. Quickstart & Local Setup
 
-### 1. Start Backend Infrastructure (Postgres & Redis)
+### 1-Command Full System Boot (Zero Manual Database Setup Needed)
 From the project root:
 ```bash
-docker compose up -d postgres redis
+docker compose up -d
 ```
+This single command spins up:
+1. **`postgres`** (PostgreSQL 16 on `:5432` with healthcheck)
+2. **`redis`** (Redis 7 on `:6379` with healthcheck)
+3. **`backend1`** (NestJS Instance 1): Automatically runs `prisma db push` to synchronize schemas, executes `dist/prisma/seed.js` to seed all 5 realistic demo users and relationships, warms Redis hot cache, and starts the API on internal `:3000` / host `:3001`.
+4. **`backend2`** (NestJS Instance 2): Automatically waits for `backend1`'s healthcheck, then starts on internal `:3000` / host `:3002`.
+5. **`nginx`** (Reverse Proxy & Load Balancer on `:8000`): Distributes HTTP & WebSocket traffic with `ip_hash` session stickiness.
 
-### 2. Start the Backend API (NestJS)
+To verify the automated seed output:
 ```bash
-cd backend
-npm install
-npx prisma db push
-npm run prisma:seed
-npm run start:dev
+docker compose logs backend1 | grep -A 10 "Seeding FriendMap Demo Data"
 ```
-Backend runs on `http://localhost:3000`.
 
-### 3. Start the React Native Mobile App
+### Run the Verification Script (Optional)
+To confirm the entire API, privacy rules, and initial coordinates across all 5 demo users:
+```bash
+node scripts/verify-seed-clean-boot.js
+```
+
+### Start the React Native Mobile App
 ```bash
 cd mobile
+npm install
 
 # Run on iOS Simulator (iPhone):
 npm run ios
@@ -150,6 +158,7 @@ npm run android
 # Or run on a Physical Device via Expo Go:
 npm start
 ```
+*Tip: On the mobile login screen, tap any of the **⚡ 1-Click Demo Logins** pills (Alice, Bob, Carol, Dave, Eve) to instantly populate credentials without typing.*
 
 ---
 
@@ -157,13 +166,13 @@ npm start
 
 All demo accounts share the password: `password123`
 
-| User | Email | Default Sharing Mode | Relationships |
-| :--- | :--- | :--- | :--- |
-| **Alice** | `alice@example.com` | `EVERYONE` | Friends with Bob, Charlie, Diana |
-| **Bob** | `bob@example.com` | `EVERYONE` | Friends with Alice, Charlie, Diana |
-| **Charlie** | `charlie@example.com` | `SELECTED` (Alice, Bob) | Friends with Alice, Bob |
-| **Diana** | `diana@example.com` | `EXCEPT` (Evan) | Friends with Alice, Bob, Evan |
-| **Evan** | `evan@example.com` | `GHOST` | Friends with Diana |
+| User | Credentials | Starting Location | Initial Sharing Mode | Demonstrates |
+| :--- | :--- | :--- | :--- | :--- |
+| **Alice** | `alice@example.com`<br>`password123` | Ferry Building, SF<br>`(37.7971, -122.3921)`<br>*Updated: Just now* | `SELECTED`<br>`allowList: [Bob]` | **Whitelist Mode:** Bob sees Alice live on the map immediately; Carol (though friends with Alice) is excluded by the whitelist and cannot see her. |
+| **Bob** | `bob@example.com`<br>`password123` | Union Square, SF<br>`(37.7895, -122.4058)`<br>*Updated: 2 min ago* | `EVERYONE` | **Live Map Sharing:** Friends with Alice and Carol; visible to all authorized friends. Sees Alice immediately upon opening the map. |
+| **Carol** | `carol@example.com`<br>`password123` | Dolores Park, SF<br>`(37.7612, -122.4253)`<br>*Updated: 5 min ago* | `EVERYONE` | **Whitelist Exclusion Verification:** Friends with Alice, but cannot see Alice because Alice's `allowList` excludes her. |
+| **Dave** | `dave@example.com`<br>`password123` | Presidio, SF<br>`(37.7989, -122.4662)`<br>*Updated: 10 min ago* | `GHOST` | **Ghost Mode Verification:** Friends with everyone, but his location shows on nobody's map. Proves zero-leakage ghost state. |
+| **Eve** | `eve@example.com`<br>`password123` | Alamo Square, SF<br>`(37.7760, -122.4328)`<br>*Updated: 15 min ago* | `PENDING`<br>Friend Request to Alice | **Friend Request Flow:** Eve has sent an incoming friend request to Alice. Appears in Alice's "Pending Requests" tab to test accept/reject live. |
 
 ---
 
@@ -528,3 +537,56 @@ services:
 | **Hot Storage** | Redis `SET ... EX 86400` + `MGET` | Postgres only | Redis provides O(1) reads/writes and automated TTL cleanup for 24-hour expiration. |
 | **Map SDK** | Leaflet in native WebView (Carto Voyager) | Google Maps / Mapbox GL | Zero API keys, no watermarks, runs in offline/test environments, and allows custom HTML animated markers. |
 | **DTO Validation** | `class-validator` on WS and REST | Manual JSON checks | Ensures strict runtime schema enforcement and prevents malformed coordinates or injection. |
+
+---
+
+## 14. Reviewer Video Walkthrough (Loom Guide & Script Outline)
+
+> **Loom Video Recording:** [Watch the FriendMap Technical Walkthrough (Loom Video)](https://www.loom.com/share/friendmap-demo-placeholder)
+> *(Replace placeholder URL with your uploaded Loom link)*
+
+### Recommended 5-Minute Presentation Outline
+
+```text
+⏱ 0:00 - 0:45 | ARCHITECTURE & ZERO-CONFIG DOCKER BOOT
+• Open README.md showing the real-service GitHub Actions CI status badge (100% green).
+• Run `docker compose up -d` in terminal.
+• Show `docker compose logs backend1` capturing:
+    ✓ Schema synchronization via Prisma
+    ✓ Automatic seeding of all 5 realistic demo users (Alice, Bob, Carol, Dave, Eve)
+    ✓ Healthcheck transition and Backend 2 ordered startup behind NGINX.
+• Run `node scripts/verify-seed-clean-boot.js` to demonstrate 100% automated API verification.
+
+⏱ 0:45 - 1:45 | LIVE MAP SHARING & SUB-SECOND BROADCAST (ALICE & BOB)
+• Open the mobile app on phone or simulator. Tap "Bob" on the ⚡ 1-Click Demo Logins bar.
+• Note that Alice is already visible at San Francisco's Ferry Building (hot cache pre-warmed).
+• In another window/device, log in as Alice. Tap "Publish Location" or simulate walking.
+• Demonstrate the smooth marker transition and update timestamp updating in sub-second latency via WebSocket.
+
+⏱ 1:45 - 2:45 | PRIVACY GRANULARITY & WHITELIST ISOLATION (ALICE & CAROL)
+• Log in as Carol (`carol@example.com`).
+• Point out the relationship state: Carol and Alice are mutual friends.
+• Point out the privacy state: Alice's sharing mode is `SELECTED`, allowing only Bob.
+• Verify Carol sees Bob at Union Square, but CANNOT see Alice on her map.
+• On Alice's screen: switch sharing mode from `SELECTED` to `EVERYONE`.
+• Observe Alice's marker immediately appearing on Carol's map.
+• Switch Alice back to `SELECTED` (or `GHOST`): observe the marker vanish in <2s via `friend:location_revoked`.
+
+⏱ 2:45 - 3:30 | GHOST MODE & FRIEND REQUEST LIFECYCLE (DAVE & EVE)
+• Show Dave (`dave@example.com`): mode is `GHOST`. Prove his marker never renders on any friend's map.
+• Show Eve (`eve@example.com`): sent a pending request to Alice before the app launched.
+• On Alice's app: open the Friends modal -> "Pending Requests" tab. Eve is waiting.
+• Tap "Accept": observe real-time friendship acceptance and mutual visibility update.
+
+⏱ 3:30 - 4:15 | PRODUCTION OBSERVABILITY & DEGRADED DEPENDENCY HEALTH CHECK
+• Terminal: `curl http://localhost:8000/health` -> HTTP 200 OK (`{"postgres":{"status":"up"},"redis":{"status":"up"}}`).
+• Terminal: `docker compose stop redis`.
+• Terminal: `curl -i http://localhost:8000/health` -> Clean `HTTP 503 Service Unavailable (Degraded Dependency)` with `{"error":{"redis":{"status":"down"}}}`.
+• Terminal: `docker compose start redis` -> Instant self-healing recovery back to HTTP 200.
+• Terminal: `curl http://localhost:8000/metrics` -> Show real Prometheus telemetry (`active_websocket_connections`, `nodejs_eventloop_lag_seconds`, `process_cpu_user_seconds_total`).
+
+⏱ 4:15 - 5:00 | MATHEMATICAL INVARIANT FUZZING (`fast-check`) & CONCLUSION
+• Terminal: `npm run test:property` in `backend/`.
+• Show 6,000+ randomized state combinations executing against the authorization engine with zero privacy leaks.
+• Wrap up: point to the modular monorepo structure (`backend/`, `mobile/`, `nginx.conf`, `docker-compose.yml`).
+```

@@ -272,7 +272,25 @@ export class LocationService {
 
     const result: LocationBroadcastPayload[] = [];
     for (const friend of visibleFriends) {
-      const loc = locationsMap[friend.id];
+      let loc = locationsMap[friend.id];
+      if (!loc) {
+        // Cold-cache fallback: load most recent location from PostgreSQL
+        const latestHistory = await this.prisma.locationHistory.findFirst({
+          where: { userId: friend.id },
+          orderBy: { timestamp: 'desc' },
+        });
+        if (latestHistory) {
+          loc = {
+            userId: friend.id,
+            latitude: latestHistory.latitude,
+            longitude: latestHistory.longitude,
+            accuracy: latestHistory.accuracy,
+            timestamp: latestHistory.timestamp.toISOString(),
+          };
+          await this.redisService.setLatestLocation(friend.id, loc);
+        }
+      }
+
       if (loc) {
         result.push({
           userId: friend.id,

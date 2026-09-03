@@ -10,6 +10,10 @@ async function bootstrap() {
   const logger = app.get(Logger);
   app.useLogger(logger);
 
+  // Trust proxy for reverse proxies (NGINX, load balancers)
+  const expressApp = app.getHttpAdapter().getInstance();
+  expressApp.set('trust proxy', true);
+
   // Enable CORS
   app.enableCors({
     origin: '*',

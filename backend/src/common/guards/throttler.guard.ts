@@ -28,6 +28,10 @@ export class UserAwareThrottlerGuard extends ThrottlerGuard {
     }
 
     // 3. Fallback to client IP for unauthenticated public endpoints
+    const forwarded = req.headers?.['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.length > 0) {
+      return forwarded.split(',')[0].trim();
+    }
     return req.ips?.length ? req.ips[0] : req.ip;
   }
 

@@ -174,6 +174,34 @@ export const AuthScreen: React.FC = () => {
               </Text>
             )}
           </TouchableOpacity>
+
+          {isLogin && (
+            <View style={styles.demoSection}>
+              <Text style={styles.demoSectionTitle}>⚡ 1-Click Demo Logins</Text>
+              <View style={styles.demoPillsRow}>
+                {[
+                  { name: 'Alice', email: 'alice@example.com', mode: 'SELECTED', color: '#818cf8' },
+                  { name: 'Bob', email: 'bob@example.com', mode: 'EVERYONE', color: '#10b981' },
+                  { name: 'Carol', email: 'carol@example.com', mode: 'EVERYONE', color: '#38bdf8' },
+                  { name: 'Dave', email: 'dave@example.com', mode: 'GHOST', color: '#f59e0b' },
+                  { name: 'Eve', email: 'eve@example.com', mode: 'PENDING', color: '#ec4899' },
+                ].map((u) => (
+                  <TouchableOpacity
+                    key={u.email}
+                    style={styles.demoPill}
+                    onPress={() => {
+                      setIdentifier(u.email);
+                      setPassword('password123');
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.demoPillName}>{u.name}</Text>
+                    <Text style={[styles.demoPillBadge, { color: u.color }]}>{u.mode}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -306,5 +334,47 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 15,
     fontWeight: '700',
+  },
+  demoSection: {
+    marginTop: 22,
+    paddingTop: 18,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  demoSectionTitle: {
+    color: '#94a3b8',
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  demoPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'center',
+  },
+  demoPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 20,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  demoPillName: {
+    color: '#f1f5f9',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  demoPillBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
 });
