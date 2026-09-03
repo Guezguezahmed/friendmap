@@ -161,6 +161,18 @@ export const GPSTransmitterModal: React.FC<GPSTransmitterModalProps> = ({ visibl
     }
   };
 
+  const simulateStep = async () => {
+    const nextLat = (currentLat || 37.7971) + 0.0004;
+    const nextLng = (currentLng || -122.3921) + 0.0003;
+    setCurrentLat(nextLat);
+    setCurrentLng(nextLng);
+    const res = await publishCurrentLocation(nextLat, nextLng, 5);
+    if (res.success) {
+      setLastEmitted(new Date().toLocaleTimeString());
+      setFeedback({ type: 'ok', message: 'Simulated 50m Walk along Embarcadero (Broadcasted)!' });
+    }
+  };
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
@@ -225,6 +237,15 @@ export const GPSTransmitterModal: React.FC<GPSTransmitterModalProps> = ({ visibl
                 <Navigation size={18} color="#818cf8" />
               )}
               <Text style={styles.refreshBtnText}>Acquire High-Accuracy GPS Fix</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.refreshBtn, { marginTop: 8, borderColor: 'rgba(16, 185, 129, 0.4)' }]}
+              onPress={simulateStep}
+              activeOpacity={0.8}
+            >
+              <Smartphone size={18} color="#10b981" />
+              <Text style={[styles.refreshBtnText, { color: '#10b981' }]}>Simulate 50m Walk (Embarcadero)</Text>
             </TouchableOpacity>
           </View>
 

@@ -150,4 +150,128 @@ describe('VisibilityService', () => {
       expect(service.filterAuthorizedViewers(friendIds, setting)).toEqual(['friend-1', 'friend-3']);
     });
   });
+
+  describe('Redis Caching & Invalidation Correctness', () => {
+    const ownerId = 'alice-123';
+    const bobId = 'bob-456';
+    const carolId = 'carol-789';
+
+    it('should use Redis cache directly when hot (cache hit, zero DB queries)', async () => {
+      mockRedisService.getUserFriendsCache.mockResolvedValueOnce([bobId, carolId]);
+      mockRedisService.getUserSettingsCache.mockResolvedValueOnce({
+        mode: SharingMode.SELECTED,
+        allowList: [bobId],
+        blockList: [],
+      });
+
+      const authorized = await service.getAuthorizedViewerIdsForUser(ownerId);
+
+      expect(authorized).toEqual([bobId]);
+      expect(mockPrismaService.friendship.findMany).not.toHaveBeenCalled();
+      expect(mockPrismaService.locationSetting.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('should query Prisma and populate Redis when cache is cold (cache miss)', async () => {
+      mockRedisService.getUserFriendsCache.mockResolvedValueOnce(null);
+      mockRedisService.getUserSettingsCache.mockResolvedValueOnce(null);
+
+      mockPrismaService.friendship.findMany.mockResolvedValueOnce([
+        { requesterId: ownerId, addresseeId: bobId },
+        { requesterId: carolId, addresseeId: ownerId },
+      ]);
+      mockPrismaService.locationSetting.findUnique.mockResolvedValueOnce({
+        mode: SharingMode.EVERYONE,
+        allowList: [],
+        blockList: [],
+      });
+
+      const authorized = await service.getAuthorizedViewerIdsForUser(ownerId);
+
+      expect(authorized).toEqual([bobId, carolId]);
+      expect(mockPrismaService.friendship.findMany).toHaveBeenCalledTimes(1);
+      expect(mockRedisService.cacheUserFriends).toHaveBeenCalledWith(ownerId, [bobId, carolId]);
+      expect(mockRedisService.cacheUserSettings).toHaveBeenCalledWith(
+        ownerId,
+        expect.objectContaining({ mode: SharingMode.EVERYONE }),
+      );
+    });
+
+    it('should reflect updated settings after cache invalidation (e.g. changing mode from EVERYONE to GHOST)', async () => {
+      // 1. Initial State in DB: EVERYONE
+      let inMemoryCacheSetting: any = {
+        mode: SharingMode.EVERYONE,
+        allowList: [],
+        blockList: [],
+      };
+      let inMemoryCacheFriends: any = [bobId, carolId];
+
+      mockRedisService.getUserSettingsCache.mockImplementation(() => Promise.resolve(inMemoryCacheSetting));
+      mockRedisService.getUserFriendsCache.mockImplementation(() => Promise.resolve(inMemoryCacheFriends));
+      mockRedisService.invalidateUserCache.mockImplementation(async () => {
+        inMemoryCacheSetting = null;
+        inMemoryCacheFriends = null;
+      });
+
+      // Call 1: Sees both Bob and Carol via hot cache
+      const viewersBefore = await service.getAuthorizedViewerIdsForUser(ownerId);
+      expect(viewersBefore).toEqual([bobId, carolId]);
+
+      // 2. User updates setting to GHOST in database, and invalidates cache
+      await mockRedisService.invalidateUserCache(ownerId);
+      expect(inMemoryCacheSetting).toBeNull();
+
+      // DB now has GHOST mode
+      mockPrismaService.friendship.findMany.mockResolvedValueOnce([
+        { requesterId: ownerId, addresseeId: bobId },
+        { requesterId: carolId, addresseeId: ownerId },
+      ]);
+      mockPrismaService.locationSetting.findUnique.mockResolvedValueOnce({
+        mode: SharingMode.GHOST,
+        allowList: [],
+        blockList: [],
+      });
+
+      // Call 2: Cache miss triggers fresh DB fetch, immediately returning empty viewers (zero leakage)
+      const viewersAfter = await service.getAuthorizedViewerIdsForUser(ownerId);
+      expect(viewersAfter).toEqual([]);
+      expect(mockPrismaService.locationSetting.findUnique).toHaveBeenCalled();
+    });
+
+    it('should reflect removed friends immediately after cache invalidation', async () => {
+      // 1. Hot cache initially contains Bob and Carol
+      let inMemoryCacheFriends: any = [bobId, carolId];
+      let inMemoryCacheSetting: any = {
+        mode: SharingMode.EVERYONE,
+        allowList: [],
+        blockList: [],
+      };
+
+      mockRedisService.getUserFriendsCache.mockImplementation(() => Promise.resolve(inMemoryCacheFriends));
+      mockRedisService.getUserSettingsCache.mockImplementation(() => Promise.resolve(inMemoryCacheSetting));
+      mockRedisService.invalidateUserCache.mockImplementation(async () => {
+        inMemoryCacheFriends = null;
+        inMemoryCacheSetting = null;
+      });
+
+      const viewersBefore = await service.getAuthorizedViewerIdsForUser(ownerId);
+      expect(viewersBefore).toEqual([bobId, carolId]);
+
+      // 2. Bob unfriends Alice -> cache is invalidated
+      await mockRedisService.invalidateUserCache(ownerId);
+
+      // DB now only returns Carol
+      mockPrismaService.friendship.findMany.mockResolvedValueOnce([
+        { requesterId: carolId, addresseeId: ownerId },
+      ]);
+      mockPrismaService.locationSetting.findUnique.mockResolvedValueOnce({
+        mode: SharingMode.EVERYONE,
+        allowList: [],
+        blockList: [],
+      });
+
+      const viewersAfter = await service.getAuthorizedViewerIdsForUser(ownerId);
+      expect(viewersAfter).toEqual([carolId]);
+      expect(viewersAfter).not.toContain(bobId);
+    });
+  });
 });
