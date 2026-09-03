@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "FriendMap",
+    "slug": "friendmap-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.friendmap.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "FriendMap requires your location to share your live position with your friends."
+      }
+    },
+    "android": {
+      "package": "com.friendmap.mobile",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    }
+  }
+}
