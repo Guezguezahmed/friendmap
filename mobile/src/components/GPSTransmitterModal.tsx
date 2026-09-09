@@ -17,98 +17,25 @@ interface GPSTransmitterModalProps {
 }
 
 export const GPSTransmitterModal: React.FC<GPSTransmitterModalProps> = ({ visible, onClose }) => {
-  const { publishCurrentLocation, myLocation } = useLocation();
+  const { publishCurrentLocation, myLocation, isBroadcasting, toggleBroadcasting } = useLocation();
 
-  const [isBroadcasting, setIsBroadcasting] = useState(true);
   const [currentLat, setCurrentLat] = useState<number | null>(myLocation?.latitude || null);
   const [currentLng, setCurrentLng] = useState<number | null>(myLocation?.longitude || null);
   const [accuracy, setAccuracy] = useState<number | null>(myLocation?.accuracy || null);
-  const [lastEmitted, setLastEmitted] = useState<string | null>(null);
+  const [lastEmitted, setLastEmitted] = useState<string | null>(
+    myLocation ? new Date(myLocation.timestamp).toLocaleTimeString() : null,
+  );
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
   const [isAcquiring, setIsAcquiring] = useState(false);
 
-  const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
-
-  // Hardware GPS Watcher
   useEffect(() => {
-    let isMounted = true;
-
-    async function startWatching() {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
-          if (isMounted) {
-            setFeedback({ type: 'err', message: 'Location permission was denied by device.' });
-          }
-          return;
-        }
-
-        // Get immediate initial position
-        const initial = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-
-        if (isMounted) {
-          setCurrentLat(initial.coords.latitude);
-          setCurrentLng(initial.coords.longitude);
-          setAccuracy(initial.coords.accuracy);
-          await publishCurrentLocation(
-            initial.coords.latitude,
-            initial.coords.longitude,
-            initial.coords.accuracy || 10,
-          );
-          setLastEmitted(new Date().toLocaleTimeString());
-        }
-
-        // Subscribe to live hardware movement
-        const sub = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.High,
-            timeInterval: 7000,
-            distanceInterval: 5,
-          },
-          async (loc) => {
-            if (!isMounted || !isBroadcasting) return;
-            setCurrentLat(loc.coords.latitude);
-            setCurrentLng(loc.coords.longitude);
-            setAccuracy(loc.coords.accuracy);
-
-            const res = await publishCurrentLocation(
-              loc.coords.latitude,
-              loc.coords.longitude,
-              loc.coords.accuracy || 10,
-            );
-            if (res.success) {
-              setLastEmitted(new Date().toLocaleTimeString());
-            }
-          },
-        );
-
-        locationSubscriptionRef.current = sub;
-      } catch (err: any) {
-        if (isMounted) {
-          setFeedback({ type: 'err', message: `Hardware GPS: ${err.message}` });
-        }
-      }
+    if (myLocation) {
+      setCurrentLat(myLocation.latitude);
+      setCurrentLng(myLocation.longitude);
+      setAccuracy(myLocation.accuracy);
+      setLastEmitted(new Date(myLocation.timestamp).toLocaleTimeString());
     }
-
-    if (isBroadcasting) {
-      startWatching();
-    } else {
-      if (locationSubscriptionRef.current) {
-        locationSubscriptionRef.current.remove();
-        locationSubscriptionRef.current = null;
-      }
-    }
-
-    return () => {
-      isMounted = false;
-      if (locationSubscriptionRef.current) {
-        locationSubscriptionRef.current.remove();
-        locationSubscriptionRef.current = null;
-      }
-    };
-  }, [isBroadcasting]);
+  }, [myLocation]);
 
   const handleAcquireImmediateFix = async () => {
     try {
@@ -136,30 +63,35 @@ export const GPSTransmitterModal: React.FC<GPSTransmitterModalProps> = ({ visibl
       } else {
         setFeedback({ type: 'err', message: res.message || 'Server rejected point.' });
       }
-    } catch (err: any) {
-      setFeedback({ type: 'err', message: `GPS error: ${err.message}` });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      setFeedback({ type: 'err', message: `GPS error: ${message}` });
     } finally {
       setIsAcquiring(false);
     }
   };
 
-  // Anti-spoofing tests
-  const testSpeedSpoofing = async () => {
-    setFeedback({ type: 'err', message: 'Testing server anti-spoofing: emitting 4,000 km jump...' });
-    const res = await publishCurrentLocation(40.7128, -74.006, 10);
-    if (!res.success) {
-      setFeedback({ type: 'err', message: `Server Security: ${res.message}` });
-    }
-  };
+  // Anti-spoofing tests — only available in development builds
+  const testSpeedSpoofing = __DEV__
+    ? async () => {
+        setFeedback({ type: 'err', message: 'Testing server anti-spoofing: emitting 4,000 km jump...' });
+        const res = await publishCurrentLocation(40.7128, -74.006, 10);
+        if (!res.success) {
+          setFeedback({ type: 'err', message: `Server Security: ${res.message}` });
+        }
+      }
+    : undefined;
 
-  const testOutOfOrder = async () => {
-    setFeedback({ type: 'err', message: 'Testing server timestamp verification: emitting stale timestamp...' });
-    const pastTime = new Date(Date.now() - 120000).toISOString();
-    const res = await publishCurrentLocation(currentLat || 37.7749, currentLng || -122.4194, 10, pastTime);
-    if (!res.success) {
-      setFeedback({ type: 'err', message: `Server Security: ${res.message}` });
-    }
-  };
+  const testOutOfOrder = __DEV__
+    ? async () => {
+        setFeedback({ type: 'err', message: 'Testing server timestamp verification: emitting stale timestamp...' });
+        const pastTime = new Date(Date.now() - 120000).toISOString();
+        const res = await publishCurrentLocation(currentLat || 37.7749, currentLng || -122.4194, 10, pastTime);
+        if (!res.success) {
+          setFeedback({ type: 'err', message: `Server Security: ${res.message}` });
+        }
+      }
+    : undefined;
 
   const simulateStep = async () => {
     const nextLat = (currentLat || 37.7971) + 0.0004;
@@ -216,7 +148,7 @@ export const GPSTransmitterModal: React.FC<GPSTransmitterModalProps> = ({ visibl
           <View style={styles.btnGrid}>
             <TouchableOpacity
               style={[styles.mainBtn, isBroadcasting ? styles.pauseBtn : styles.startBtn]}
-              onPress={() => setIsBroadcasting(!isBroadcasting)}
+              onPress={toggleBroadcasting}
               activeOpacity={0.8}
             >
               {isBroadcasting ? <Pause size={18} color="#fca5a5" /> : <Play size={18} color="#fff" />}
@@ -249,21 +181,23 @@ export const GPSTransmitterModal: React.FC<GPSTransmitterModalProps> = ({ visibl
             </TouchableOpacity>
           </View>
 
-          {/* Anti-Spoofing & Security Suite */}
-          <View style={styles.securityBox}>
-            <Text style={styles.securityTitle}>Anti-Spoofing Verification:</Text>
-            <View style={styles.testBtns}>
-              <TouchableOpacity style={styles.testDangerBtn} onPress={testSpeedSpoofing}>
-                <Zap size={14} color="#fca5a5" />
-                <Text style={styles.testDangerText}>Test &gt;500 km/h Velocity Rejection</Text>
-              </TouchableOpacity>
+          {/* Anti-Spoofing & Security Suite — dev-only */}
+          {__DEV__ && (
+            <View style={styles.securityBox}>
+              <Text style={styles.securityTitle}>Anti-Spoofing Verification (Dev):</Text>
+              <View style={styles.testBtns}>
+                <TouchableOpacity style={styles.testDangerBtn} onPress={testSpeedSpoofing}>
+                  <Zap size={14} color="#fca5a5" />
+                  <Text style={styles.testDangerText}>Test &gt;500 km/h Velocity Rejection</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity style={styles.testWarnBtn} onPress={testOutOfOrder}>
-                <AlertTriangle size={14} color="#fcd34d" />
-                <Text style={styles.testWarnText}>Test Out-of-Order Timestamp Rejection</Text>
-              </TouchableOpacity>
+                <TouchableOpacity style={styles.testWarnBtn} onPress={testOutOfOrder}>
+                  <AlertTriangle size={14} color="#fcd34d" />
+                  <Text style={styles.testWarnText}>Test Out-of-Order Timestamp Rejection</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          )}
 
           {feedback && (
             <View style={[styles.feedbackBox, feedback.type === 'err' ? styles.feedErr : styles.feedOk]}>
