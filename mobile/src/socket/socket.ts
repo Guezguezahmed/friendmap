@@ -2,7 +2,10 @@ import { io, Socket } from 'socket.io-client';
 import { DEFAULT_API_URL } from '../api/client';
 import { LocationData, LocationSetting, SharingMode } from '../types';
 
-type AnyCallback = (...args: unknown[]) => void;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Required: socket.io's .on()/.off() API
+// expects (...args: any[]) => void. Using unknown[] causes TS2345 for every typed callback due to
+// function parameter contravariance. noImplicitAny does not prohibit explicit any type aliases.
+type AnyCallback = (...args: any[]) => void;
 
 class MobileSocketService {
   private socket: Socket | null = null;
