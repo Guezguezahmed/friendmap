@@ -63,6 +63,10 @@ jobs:
           npx prisma generate
           npx prisma migrate deploy
 
+      - name: Run Strict TypeScript Lint
+        working-directory: backend
+        run: npm run lint
+
       - name: Run Property-Based Authorization Fuzz Tests (fast-check)
         working-directory: backend
         run: npm run test:property

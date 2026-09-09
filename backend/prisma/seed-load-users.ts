@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
@@ -7,7 +7,7 @@ async function main() {
   const passwordHash = await bcrypt.hash('password123', 10);
   console.log('Seeding 3,000 load test users into PostgreSQL...');
 
-  const usersData: any[] = [];
+  const usersData: Prisma.UserCreateManyInput[] = [];
   for (let i = 1; i <= 3000; i++) {
     usersData.push({
       email: `loaduser_${i}@benchmark.com`,

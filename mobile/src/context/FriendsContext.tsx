@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { FriendRelation, FriendRequest, User } from '../types';
+import axios from 'axios';
+import { FriendRelation, FriendRequest, SharingMode, User } from '../types';
 import { friendsApi, usersApi } from '../api/client';
+import { socketService } from '../socket/socket';
 import { useAuth } from './AuthContext';
 
 interface FriendsContextType {
@@ -35,6 +37,31 @@ export const FriendsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       fetchFriends();
       fetchRequests();
       fetchAllUsers();
+
+      const handleFriendModeChanged = (data: {
+        friendId: string;
+        sharingMode: SharingMode;
+        isSharingWithYou: boolean;
+      }) => {
+        setFriends((prevFriends) =>
+          prevFriends.map((f) => {
+            if (f.user.id === data.friendId) {
+              return {
+                ...f,
+                sharingMode: data.sharingMode,
+                isSharingWithYou: data.isSharingWithYou,
+              };
+            }
+            return f;
+          }),
+        );
+      };
+
+      socketService.onFriendModeChanged(handleFriendModeChanged);
+
+      return () => {
+        socketService.offFriendModeChanged(handleFriendModeChanged);
+      };
     } else {
       setFriends([]);
       setIncomingRequests([]);
@@ -46,8 +73,9 @@ export const FriendsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     try {
       const res = await friendsApi.getFriends();
       setFriends(res.data);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to fetch friends');
+    } catch (err: unknown) {
+      const msg = axios.isAxiosError(err) ? err.response?.data?.message || err.message : 'Failed to fetch friends';
+      setError(typeof msg === 'string' ? msg : 'Failed to fetch friends');
     }
   };
 
@@ -78,8 +106,9 @@ export const FriendsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       await fetchRequests();
       await fetchFriends();
       return { success: true };
-    } catch (err: any) {
-      const msg = err.response?.data?.message || 'Failed to send friend request';
+    } catch (err: unknown) {
+      const rawMsg = axios.isAxiosError(err) ? err.response?.data?.message || err.message : 'Failed to send friend request';
+      const msg = typeof rawMsg === 'string' ? rawMsg : 'Failed to send friend request';
       setError(msg);
       return { success: false, message: msg };
     } finally {
@@ -92,6 +121,9 @@ export const FriendsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       await friendsApi.acceptRequest(requestId);
       await fetchRequests();
       await fetchFriends();
+      // Ask the gateway to re-push the latest visible friends locations
+      // so the map updates immediately without an app restart.
+      socketService.requestRefresh();
       return true;
     } catch {
       return false;

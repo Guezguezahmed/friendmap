@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import * as Location from 'expo-location';
 import { HistoryPoint, LocationData, LocationSetting, SharingMode } from '../types';
 import { locationApi } from '../api/client';
 import { socketService } from '../socket/socket';
@@ -12,6 +13,9 @@ interface LocationContextType {
   selectedFriend: LocationData | null;
   stoppedViewingSet: Set<string>;
   isLoadingHistory: boolean;
+  isBroadcasting: boolean;
+  locationPermission: 'undetermined' | 'granted' | 'denied';
+  permissionError: string | null;
   selectFriend: (friend: LocationData | null) => void;
   stopViewingFriend: (friendId: string) => void;
   resumeAllViewing: () => void;
@@ -19,6 +23,8 @@ interface LocationContextType {
   publishCurrentLocation: (lat: number, lng: number, accuracy?: number, customTime?: string) => Promise<{ success: boolean; message?: string }>;
   fetchHistory: (hours?: number) => Promise<void>;
   clearHistoryTrail: () => void;
+  toggleBroadcasting: () => void;
+  requestLocationPermission: () => Promise<boolean>;
 }
 
 const LocationContext = createContext<LocationContextType | undefined>(undefined);
@@ -39,6 +45,137 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [selectedFriend, setSelectedFriend] = useState<LocationData | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [now, setNow] = useState<number>(Date.now());
+  const [isBroadcasting, setIsBroadcasting] = useState<boolean>(true);
+  const [locationPermission, setLocationPermission] = useState<'undetermined' | 'granted' | 'denied'>('undetermined');
+  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
+
+  const toggleBroadcasting = () => {
+    setIsBroadcasting((prev) => !prev);
+  };
+
+  const requestLocationPermission = async (): Promise<boolean> => {
+    try {
+      setPermissionError(null);
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === 'granted') {
+        setLocationPermission('granted');
+        return true;
+      } else {
+        setLocationPermission('denied');
+        setPermissionError('Location permission was denied. FriendMap requires location access to share your position with friends.');
+        return false;
+      }
+    } catch (err: unknown) {
+      setLocationPermission('denied');
+      const msg = err instanceof Error ? err.message : String(err);
+      setPermissionError(`Failed to request location permission: ${msg}`);
+      return false;
+    }
+  };
+
+  // Hardware GPS Watcher — runs continuously while app is open and broadcasting is on
+  useEffect(() => {
+    let isMounted = true;
+
+    async function startHardwareGPS() {
+      if (!user) {
+        if (locationSubscriptionRef.current) {
+          locationSubscriptionRef.current.remove();
+          locationSubscriptionRef.current = null;
+        }
+        return;
+      }
+
+      if (!isBroadcasting) {
+        if (locationSubscriptionRef.current) {
+          locationSubscriptionRef.current.remove();
+          locationSubscriptionRef.current = null;
+        }
+        return;
+      }
+
+      try {
+        const { status: existingStatus } = await Location.getForegroundPermissionsAsync();
+        let granted = existingStatus === 'granted';
+
+        if (!granted) {
+          const req = await Location.requestForegroundPermissionsAsync();
+          granted = req.status === 'granted';
+        }
+
+        if (!granted) {
+          if (isMounted) {
+            setLocationPermission('denied');
+            setPermissionError('Location access is required to share your live position with friends.');
+          }
+          return;
+        }
+
+        if (isMounted) {
+          setLocationPermission('granted');
+          setPermissionError(null);
+        }
+
+        // Get immediate initial position
+        try {
+          const initial = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          if (isMounted) {
+            await publishCurrentLocation(
+              initial.coords.latitude,
+              initial.coords.longitude,
+              initial.coords.accuracy || 10,
+            );
+          }
+        } catch (initErr) {
+          console.warn('Initial position acquisition error:', initErr);
+        }
+
+        if (!isMounted || !isBroadcasting) return;
+
+        if (locationSubscriptionRef.current) {
+          locationSubscriptionRef.current.remove();
+          locationSubscriptionRef.current = null;
+        }
+
+        // Subscribe to live hardware movement
+        const sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.High,
+            timeInterval: 7000,
+            distanceInterval: 5,
+          },
+          async (loc) => {
+            if (!isMounted) return;
+            await publishCurrentLocation(
+              loc.coords.latitude,
+              loc.coords.longitude,
+              loc.coords.accuracy || 10,
+            );
+          },
+        );
+
+        locationSubscriptionRef.current = sub;
+      } catch (err: unknown) {
+        if (isMounted) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setPermissionError(`GPS error: ${msg}`);
+        }
+      }
+    }
+
+    startHardwareGPS();
+
+    return () => {
+      isMounted = false;
+      if (locationSubscriptionRef.current) {
+        locationSubscriptionRef.current.remove();
+        locationSubscriptionRef.current = null;
+      }
+    };
+  }, [user, isBroadcasting]);
 
   // Refresh stale calculation every 3 seconds
   useEffect(() => {
@@ -48,18 +185,78 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => clearInterval(timer);
   }, []);
 
-  // Fetch initial settings & REST fallback locations
+  // Periodic REST refresh every 60s as a safety net:
+  // catches friends whose socket location_update was missed (tunnel drop, background, etc.)
   useEffect(() => {
-    if (user) {
-      loadSettings();
-      setupSocketListeners();
+    if (!user) return;
+    const timer = setInterval(() => {
       loadRestLocations();
-    } else {
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [user]);
+
+  // Fetch initial settings, set up socket listeners with cleanup, & load REST fallback locations
+  useEffect(() => {
+    // Always clear residual history trail from previous session
+    setMyHistory([]);
+    if (!user) {
       setLocationsMap({});
       setStoppedViewingSet(new Set());
       setMyLocation(null);
       setSelectedFriend(null);
+      return;
     }
+
+    loadSettings();
+    loadRestLocations();
+
+    // MERGE into map (never replace wholesale) so that REST and socket data
+    // complement each other: whichever arrives last fills in missing friends.
+    const handleInitialLocations = (locations: LocationData[]) => {
+      setLocationsMap((prev) => {
+        const next = { ...prev };
+        for (const loc of locations) {
+          next[loc.userId] = loc;
+        }
+        return next;
+      });
+    };
+
+    const handleLocationUpdate = (location: LocationData) => {
+      setLocationsMap((prev) => ({
+        ...prev,
+        [location.userId]: location,
+      }));
+    };
+
+    const handleLocationRevoked = (data: { friendId: string; reason?: string }) => {
+      setLocationsMap((prev) => {
+        const next = { ...prev };
+        delete next[data.friendId];
+        return next;
+      });
+      setSelectedFriend((curr) => (curr?.userId === data.friendId ? null : curr));
+    };
+
+    // On socket reconnect, re-fetch REST locations to fill any gaps that the
+    // reconnection initial_locations event might have missed.
+    const handleSocketConnect = () => {
+      loadRestLocations();
+    };
+
+    const rawSocket = socketService.getSocket();
+    rawSocket?.on('connect', handleSocketConnect);
+
+    socketService.onInitialLocations(handleInitialLocations);
+    socketService.onLocationUpdate(handleLocationUpdate);
+    socketService.onLocationRevoked(handleLocationRevoked);
+
+    return () => {
+      socketService.offInitialLocations(handleInitialLocations);
+      socketService.offLocationUpdate(handleLocationUpdate);
+      socketService.offLocationRevoked(handleLocationRevoked);
+      rawSocket?.off('connect', handleSocketConnect);
+    };
   }, [user]);
 
   const loadSettings = async () => {
@@ -74,40 +271,18 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const loadRestLocations = async () => {
     try {
       const res = await locationApi.getVisibleFriends();
-      const map: Record<string, LocationData> = {};
-      for (const loc of res.data) {
-        map[loc.userId] = loc;
-      }
-      setLocationsMap(map);
+      // Merge REST results into the existing map so we never lose entries
+      // that came in via socket since the last REST call.
+      setLocationsMap((prev) => {
+        const next = { ...prev };
+        for (const loc of res.data) {
+          next[loc.userId] = loc;
+        }
+        return next;
+      });
     } catch (err) {
       console.warn('Failed to load visible friends locations via REST', err);
     }
-  };
-
-  const setupSocketListeners = () => {
-    socketService.onInitialLocations((locations) => {
-      const map: Record<string, LocationData> = {};
-      for (const loc of locations) {
-        map[loc.userId] = loc;
-      }
-      setLocationsMap(map);
-    });
-
-    socketService.onLocationUpdate((location) => {
-      setLocationsMap((prev) => ({
-        ...prev,
-        [location.userId]: location,
-      }));
-    });
-
-    socketService.onLocationRevoked((data) => {
-      setLocationsMap((prev) => {
-        const next = { ...prev };
-        delete next[data.friendId];
-        return next;
-      });
-      setSelectedFriend((curr) => (curr?.userId === data.friendId ? null : curr));
-    });
   };
 
   // Filtered and enriched list of friends locations (with stale detection)
@@ -164,17 +339,21 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     try {
-      // Immediate socket emit for < 2s propagation
-      socketService.updateSettings(payload, (res) => {
-        if (res?.status === 'ok' && res.setting) {
-          setLocationSetting(res.setting);
+      // 1. If socket is connected, update via WebSocket to propagate in <2s and prevent double writes
+      if (socketService.isConnected()) {
+        const socketRes = await socketService.updateSettings(payload, 3000);
+        if (socketRes?.status === 'ok' && socketRes.setting) {
+          setLocationSetting(socketRes.setting);
+          return true;
         }
-      });
+      }
 
+      // 2. Fallback to REST when socket is disconnected or failed to acknowledge
       const res = await locationApi.updateSettings(payload);
       setLocationSetting(res.data);
       return true;
-    } catch {
+    } catch (err) {
+      console.warn('Failed to update privacy settings', err);
       return false;
     }
   };
@@ -187,11 +366,16 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   ): Promise<{ success: boolean; message?: string }> => {
     const timestamp = customTime || new Date().toISOString();
     const payload = { latitude: lat, longitude: lng, accuracy, timestamp };
+    setMyLocation(payload);
+
+    const socket = socketService.getSocket();
+    if (!socket?.connected) {
+      return { success: true, message: 'Updated locally (connecting to gateway)' };
+    }
 
     return new Promise((resolve) => {
       socketService.publishLocation(payload, (res) => {
         if (res?.status === 'ok') {
-          setMyLocation(payload);
           resolve({ success: true, message: 'Location verified by server' });
         } else {
           resolve({ success: false, message: res?.message || 'Server rejected location' });
@@ -226,6 +410,9 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         selectedFriend,
         stoppedViewingSet,
         isLoadingHistory,
+        isBroadcasting,
+        locationPermission,
+        permissionError,
         selectFriend,
         stopViewingFriend,
         resumeAllViewing,
@@ -233,6 +420,8 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         publishCurrentLocation,
         fetchHistory,
         clearHistoryTrail,
+        toggleBroadcasting,
+        requestLocationPermission,
       }}
     >
       {children}

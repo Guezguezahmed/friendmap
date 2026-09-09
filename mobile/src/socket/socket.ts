@@ -1,13 +1,17 @@
 import { io, Socket } from 'socket.io-client';
 import { DEFAULT_API_URL } from '../api/client';
-import { LocationData, LocationSetting } from '../types';
+import { LocationData, LocationSetting, SharingMode } from '../types';
+
+type AnyCallback = (...args: unknown[]) => void;
 
 class MobileSocketService {
   private socket: Socket | null = null;
+  private listeners: Map<string, Set<AnyCallback>> = new Map();
 
   connect(token: string) {
     if (this.socket) {
       this.socket.disconnect();
+      this.socket = null;
     }
 
     this.socket = io(DEFAULT_API_URL, {
@@ -18,8 +22,17 @@ class MobileSocketService {
       reconnectionDelay: 1000,
     });
 
+    // Re-bind all active registered listeners to the newly created socket instance
+    for (const [event, callbacks] of this.listeners.entries()) {
+      for (const cb of callbacks) {
+        this.socket.on(event, cb);
+      }
+    }
+
     this.socket.on('connect', () => {
-      console.log('Mobile connected to FriendMap Gateway');
+      if (__DEV__) {
+        console.log('Mobile connected to FriendMap Gateway');
+      }
     });
 
     this.socket.on('connect_error', (err) => {
@@ -27,7 +40,10 @@ class MobileSocketService {
     });
   }
 
-  disconnect() {
+  disconnect(clearListeners = false) {
+    if (clearListeners) {
+      this.removeAllListeners();
+    }
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
@@ -38,6 +54,47 @@ class MobileSocketService {
     return this.socket;
   }
 
+  isConnected(): boolean {
+    return !!this.socket?.connected;
+  }
+
+  private addListener(event: string, callback: AnyCallback) {
+    let set = this.listeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
+    set.add(callback);
+
+    if (this.socket) {
+      this.socket.on(event, callback);
+    }
+  }
+
+  private removeListener(event: string, callback: AnyCallback) {
+    const set = this.listeners.get(event);
+    if (set) {
+      set.delete(callback);
+      if (set.size === 0) {
+        this.listeners.delete(event);
+      }
+    }
+    if (this.socket) {
+      this.socket.off(event, callback);
+    }
+  }
+
+  removeAllListeners() {
+    if (this.socket) {
+      for (const [event, callbacks] of this.listeners.entries()) {
+        for (const cb of callbacks) {
+          this.socket.off(event, cb);
+        }
+      }
+    }
+    this.listeners.clear();
+  }
+
   publishLocation(
     data: { latitude: number; longitude: number; accuracy: number; timestamp: string },
     callback?: (res: { status: string; message?: string; timestamp?: string }) => void,
@@ -46,12 +103,42 @@ class MobileSocketService {
     this.socket.emit('location:publish', data, callback);
   }
 
-  updateSettings(
+  async updateSettings(
     data: { mode: string; allowList: string[]; blockList: string[] },
-    callback?: (res: { status: string; setting?: LocationSetting; message?: string }) => void,
-  ) {
-    if (!this.socket?.connected) return;
-    this.socket.emit('settings:update', data, callback);
+    callbackOrTimeout?:
+      | ((res: { status: string; setting?: LocationSetting; message?: string }) => void)
+      | number,
+  ): Promise<{ status: string; setting?: LocationSetting; message?: string } | null> {
+    if (typeof callbackOrTimeout === 'function') {
+      if (!this.socket?.connected) return null;
+      this.socket.emit('settings:update', data, callbackOrTimeout);
+      return null;
+    }
+
+    const timeoutMs = typeof callbackOrTimeout === 'number' ? callbackOrTimeout : 3000;
+    if (!this.socket?.connected) return null;
+
+    return new Promise((resolve) => {
+      let resolved = false;
+      const timer = setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          resolve(null);
+        }
+      }, timeoutMs);
+
+      this.socket?.emit(
+        'settings:update',
+        data,
+        (res: { status: string; setting?: LocationSetting; message?: string }) => {
+          if (!resolved) {
+            resolved = true;
+            clearTimeout(timer);
+            resolve(res);
+          }
+        },
+      );
+    });
   }
 
   requestRefresh() {
@@ -60,15 +147,39 @@ class MobileSocketService {
   }
 
   onInitialLocations(callback: (locations: LocationData[]) => void) {
-    this.socket?.on('friends:initial_locations', callback);
+    this.addListener('friends:initial_locations', callback);
+  }
+
+  offInitialLocations(callback: (locations: LocationData[]) => void) {
+    this.removeListener('friends:initial_locations', callback);
   }
 
   onLocationUpdate(callback: (location: LocationData) => void) {
-    this.socket?.on('friend:location_update', callback);
+    this.addListener('friend:location_update', callback);
+  }
+
+  offLocationUpdate(callback: (location: LocationData) => void) {
+    this.removeListener('friend:location_update', callback);
   }
 
   onLocationRevoked(callback: (data: { friendId: string; reason?: string }) => void) {
-    this.socket?.on('friend:location_revoked', callback);
+    this.addListener('friend:location_revoked', callback);
+  }
+
+  offLocationRevoked(callback: (data: { friendId: string; reason?: string }) => void) {
+    this.removeListener('friend:location_revoked', callback);
+  }
+
+  onFriendModeChanged(
+    callback: (data: { friendId: string; sharingMode: SharingMode; isSharingWithYou: boolean }) => void,
+  ) {
+    this.addListener('friend:mode_changed', callback as AnyCallback);
+  }
+
+  offFriendModeChanged(
+    callback: (data: { friendId: string; sharingMode: SharingMode; isSharingWithYou: boolean }) => void,
+  ) {
+    this.removeListener('friend:mode_changed', callback as AnyCallback);
   }
 }
 

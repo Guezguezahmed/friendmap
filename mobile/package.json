@@ -24,7 +24,8 @@
     "start": "expo start --tunnel",
     "tunnel": "expo start --tunnel",
     "android": "expo start --android --tunnel",
-    "ios": "expo start --ios --tunnel",
+    "ios": "expo start --ios -p 8088",
+    "ios:tunnel": "expo start --ios --tunnel",
     "web": "expo start --web"
   },
   "private": true

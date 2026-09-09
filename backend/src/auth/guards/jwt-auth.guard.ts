@@ -7,7 +7,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     return super.canActivate(context);
   }
 
-  handleRequest(err: any, user: any, info: any) {
+  handleRequest<TUser = unknown>(err: Error | null, user: TUser, _info: unknown): TUser {
     if (err || !user) {
       throw err || new UnauthorizedException('Authentication token is invalid or missing');
     }

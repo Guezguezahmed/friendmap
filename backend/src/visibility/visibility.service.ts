@@ -139,6 +139,37 @@ export class VisibilityService {
   }
 
   /**
+   * Returns all accepted friend IDs for a user (with Redis caching).
+   */
+  async getAcceptedFriendIds(userId: string): Promise<string[]> {
+    if (this.redisService) {
+      const cached = await this.redisService.getUserFriendsCache(userId);
+      if (cached) return cached;
+    }
+
+    const friendships = await this.prisma.friendship.findMany({
+      where: {
+        OR: [{ requesterId: userId }, { addresseeId: userId }],
+        status: 'ACCEPTED',
+      },
+      select: {
+        requesterId: true,
+        addresseeId: true,
+      },
+    });
+
+    const friendIds = friendships.map((f) =>
+      f.requesterId === userId ? f.addresseeId : f.requesterId,
+    );
+
+    if (this.redisService) {
+      await this.redisService.cacheUserFriends(userId, friendIds);
+    }
+
+    return friendIds;
+  }
+
+  /**
    * Fetches the owner's active friends and location setting, returning authorized viewer IDs.
    * Utilizes Redis hot-state caching for high-frequency sub-millisecond evaluation.
    */
@@ -161,26 +192,14 @@ export class VisibilityService {
       }
     }
 
-    if (!friendIds || !settingState) {
-      const [friendships, settingRecord] = await Promise.all([
-        this.prisma.friendship.findMany({
-          where: {
-            OR: [{ requesterId: ownerId }, { addresseeId: ownerId }],
-            status: 'ACCEPTED',
-          },
-          select: {
-            requesterId: true,
-            addresseeId: true,
-          },
-        }),
-        this.prisma.locationSetting.findUnique({
-          where: { userId: ownerId },
-        }),
-      ]);
+    if (!friendIds) {
+      friendIds = await this.getAcceptedFriendIds(ownerId);
+    }
 
-      friendIds = friendships.map((f) =>
-        f.requesterId === ownerId ? f.addresseeId : f.requesterId,
-      );
+    if (!settingState) {
+      const settingRecord = await this.prisma.locationSetting.findUnique({
+        where: { userId: ownerId },
+      });
 
       settingState = settingRecord
         ? {
@@ -195,10 +214,7 @@ export class VisibilityService {
           };
 
       if (this.redisService) {
-        await Promise.all([
-          this.redisService.cacheUserFriends(ownerId, friendIds),
-          this.redisService.cacheUserSettings(ownerId, settingState),
-        ]);
+        await this.redisService.cacheUserSettings(ownerId, settingState);
       }
     }
 

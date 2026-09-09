@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFriends } from '../context/FriendsContext';
+import { useLocation } from '../context/LocationContext';
 import { Users, Shield, Clock, Radio } from 'lucide-react-native';
 
 interface BottomTabBarProps {
@@ -19,6 +20,19 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
 }) => {
   const insets = useSafeAreaInsets();
   const { incomingRequests } = useFriends();
+  const { isBroadcasting, locationPermission } = useLocation();
+
+  const getGpsStatus = () => {
+    if (locationPermission === 'denied') {
+      return { color: '#f59e0b', label: 'No GPS' };
+    }
+    if (!isBroadcasting) {
+      return { color: '#94a3b8', label: 'Paused' };
+    }
+    return { color: '#10b981', label: 'Live GPS' };
+  };
+
+  const gpsStatus = getGpsStatus();
 
   return (
     <View style={[styles.wrapper, { bottom: Math.max(insets.bottom + 8, 16) }]}>
@@ -67,10 +81,10 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
           activeOpacity={0.7}
         >
           <View style={styles.transmitterIconBox}>
-            <Radio size={20} color="#10b981" />
-            <View style={styles.greenDot} />
+            <Radio size={20} color={gpsStatus.color} />
+            <View style={[styles.greenDot, { backgroundColor: gpsStatus.color }]} />
           </View>
-          <Text style={[styles.tabLabel, { color: '#10b981' }]}>GPS Feed</Text>
+          <Text style={[styles.tabLabel, { color: gpsStatus.color }]}>{gpsStatus.label}</Text>
         </TouchableOpacity>
       </View>
     </View>

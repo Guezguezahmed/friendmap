@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -23,9 +23,19 @@ export const PrivacySettingsModal: React.FC<PrivacySettingsModalProps> = ({ visi
   const { friends } = useFriends();
 
   const [selectedMode, setSelectedMode] = useState<SharingMode>(locationSetting.mode);
-  const [allowList, setAllowList] = useState<string[]>([...locationSetting.allowList]);
-  const [blockList, setBlockList] = useState<string[]>([...locationSetting.blockList]);
+  const [allowList, setAllowList] = useState<string[]>([...(locationSetting.allowList || [])]);
+  const [blockList, setBlockList] = useState<string[]>([...(locationSetting.blockList || [])]);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Sync local state whenever modal opens or locationSetting changes
+  useEffect(() => {
+    if (visible) {
+      setSelectedMode(locationSetting.mode);
+      setAllowList([...(locationSetting.allowList || [])]);
+      setBlockList([...(locationSetting.blockList || [])]);
+      setIsSaving(false);
+    }
+  }, [visible, locationSetting]);
 
   const toggleAllow = (id: string) => {
     setAllowList((prev) =>

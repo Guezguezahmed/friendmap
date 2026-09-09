@@ -5,10 +5,11 @@ import { VisibilityService, LocationSettingState } from './visibility.service';
 describe('VisibilityService Property-Based Authorization Fuzzing (fast-check)', () => {
   let service: VisibilityService;
 
-  beforeAll(() => {
     // PrismaService and RedisService are not needed for pure invariant evaluations
-    service = new VisibilityService(null as any, null as any);
-  });
+    service = new VisibilityService(
+      null as unknown as import('../prisma/prisma.service').PrismaService,
+      null as unknown as import('../redis/redis.service').RedisService,
+    );
 
   // Generator for valid User IDs
   const userIdArb = fc.uuid();

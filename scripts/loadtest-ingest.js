@@ -2,7 +2,7 @@ import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Counter } from 'k6/metrics';
 
-const tokens = JSON.parse(open('./load-tokens.json'));
+const tokens = JSON.parse(open('../load-tokens.json'));
 
 const status2xx = new Counter('status_2xx');
 const status400 = new Counter('status_400_bad_request');

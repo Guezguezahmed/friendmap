@@ -102,7 +102,7 @@ export class LocationGateway implements OnGatewayConnection, OnGatewayDisconnect
   @SubscribeMessage('location:publish')
   async handlePublishLocation(
     @ConnectedSocket() client: AuthenticatedSocket,
-    @MessageBody() data: any,
+    @MessageBody() data: unknown,
   ) {
     const user = client.data?.user;
     if (!user) {
@@ -142,35 +142,23 @@ export class LocationGateway implements OnGatewayConnection, OnGatewayDisconnect
     }
   }
 
-  @SubscribeMessage('settings:update')
-  async handleSettingsUpdate(
-    @ConnectedSocket() client: AuthenticatedSocket,
-    @MessageBody() data: any,
+  async broadcastSettingsChange(
+    user: { id: string; username: string; avatarUrl: string | null },
+    dto: UpdateLocationSettingsDto,
   ) {
-    const user = client.data?.user;
-    if (!user) {
-      return { status: 'error', message: 'Unauthorized' };
-    }
+    // 1. Get previously authorized viewers
+    const previousViewers = await this.visibilityService.getAuthorizedViewerIdsForUser(user.id);
 
-    const dto = plainToInstance(UpdateLocationSettingsDto, data);
-    const errors = await validate(dto);
-    if (errors.length > 0) {
-      return { status: 'error', message: 'Invalid settings payload' };
-    }
+    // 2. Update settings in database
+    const updatedSetting = await this.locationService.updateSettings(user.id, dto);
 
-    try {
-      // 1. Get previously authorized viewers
-      const previousViewers = await this.visibilityService.getAuthorizedViewerIdsForUser(user.id);
+    // 3. Get newly authorized viewers
+    const newViewers = await this.visibilityService.getAuthorizedViewerIdsForUser(user.id);
+    const newViewersSet = new Set(newViewers);
+    const prevViewersSet = new Set(previousViewers);
 
-      // 2. Update settings in database
-      const updatedSetting = await this.locationService.updateSettings(user.id, dto);
-
-      // 3. Get newly authorized viewers
-      const newViewers = await this.visibilityService.getAuthorizedViewerIdsForUser(user.id);
-      const newViewersSet = new Set(newViewers);
-      const prevViewersSet = new Set(previousViewers);
-
-      // 4. Viewers that were revoked -> immediately revoke their view (<2s requirement)
+    // 4. Viewers that were revoked -> immediately revoke their view (<2s requirement)
+    if (this.server) {
       for (const prevId of previousViewers) {
         if (!newViewersSet.has(prevId)) {
           this.server.to(`user:${prevId}`).emit('friend:location_revoked', {
@@ -202,6 +190,113 @@ export class LocationGateway implements OnGatewayConnection, OnGatewayDisconnect
         }
       }
 
+      // 6. Broadcast updated sharing mode to all friends so their friends list badges update in real time
+      const allFriendIds = await this.visibilityService.getAcceptedFriendIds(user.id);
+      for (const friendId of allFriendIds) {
+        const isSharingWithFriend = newViewersSet.has(friendId);
+        this.server.to(`user:${friendId}`).emit('friend:mode_changed', {
+          friendId: user.id,
+          sharingMode: updatedSetting.mode,
+          isSharingWithYou: isSharingWithFriend,
+        });
+      }
+    }
+
+    return updatedSetting;
+  }
+
+  /**
+   * Called after a friend request is accepted.
+   * Pushes each user's latest cached location to the other's socket room
+   * so both maps update in real-time without an app restart.
+   */
+  async broadcastNewFriendship(acceptorId: string, requesterId: string) {
+    if (!this.server) return;
+
+    // Fetch each user's DB record (for name/avatar in the payload)
+    const [acceptor, requester] = await Promise.all([
+      this.locationService.getUserProfile(acceptorId),
+      this.locationService.getUserProfile(requesterId),
+    ]);
+
+    // Fetch each user's latest cached location
+    const [acceptorLoc, requesterLoc] = await Promise.all([
+      this.locationService.getLatestUserLocation(acceptorId),
+      this.locationService.getLatestUserLocation(requesterId),
+    ]);
+
+    // Push requester's location → acceptor's room (they can now see each other)
+    if (requesterLoc && requester) {
+      const payload = {
+        userId: requesterId,
+        username: requester.username,
+        avatarUrl: requester.avatarUrl,
+        latitude: requesterLoc.latitude,
+        longitude: requesterLoc.longitude,
+        accuracy: requesterLoc.accuracy,
+        timestamp: requesterLoc.timestamp,
+      };
+      this.server.to(`user:${acceptorId}`).emit('friend:location_update', payload);
+    }
+
+    // Push acceptor's location → requester's room
+    if (acceptorLoc && acceptor) {
+      const payload = {
+        userId: acceptorId,
+        username: acceptor.username,
+        avatarUrl: acceptor.avatarUrl,
+        latitude: acceptorLoc.latitude,
+        longitude: acceptorLoc.longitude,
+        accuracy: acceptorLoc.accuracy,
+        timestamp: acceptorLoc.timestamp,
+      };
+      this.server.to(`user:${requesterId}`).emit('friend:location_update', payload);
+    }
+
+    // Also notify both users that the other's sharing mode is now active
+    // so the friends-list badges update in real time.
+    const [acceptorSettings, requesterSettings] = await Promise.all([
+      this.locationService.getUserSettings(acceptorId),
+      this.locationService.getUserSettings(requesterId),
+    ]);
+
+    if (acceptorSettings) {
+      const newViewers = await this.visibilityService.getAuthorizedViewerIdsForUser(acceptorId);
+      this.server.to(`user:${requesterId}`).emit('friend:mode_changed', {
+        friendId: acceptorId,
+        sharingMode: acceptorSettings.mode,
+        isSharingWithYou: newViewers.includes(requesterId),
+      });
+    }
+
+    if (requesterSettings) {
+      const newViewers = await this.visibilityService.getAuthorizedViewerIdsForUser(requesterId);
+      this.server.to(`user:${acceptorId}`).emit('friend:mode_changed', {
+        friendId: requesterId,
+        sharingMode: requesterSettings.mode,
+        isSharingWithYou: newViewers.includes(acceptorId),
+      });
+    }
+  }
+
+  @SubscribeMessage('settings:update')
+  async handleSettingsUpdate(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() data: unknown,
+  ) {
+    const user = client.data?.user;
+    if (!user) {
+      return { status: 'error', message: 'Unauthorized' };
+    }
+
+    const dto = plainToInstance(UpdateLocationSettingsDto, data);
+    const errors = await validate(dto);
+    if (errors.length > 0) {
+      return { status: 'error', message: 'Invalid settings payload' };
+    }
+
+    try {
+      const updatedSetting = await this.broadcastSettingsChange(user, dto);
       return { status: 'ok', setting: updatedSetting };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Error updating settings';

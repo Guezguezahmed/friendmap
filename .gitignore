@@ -13,6 +13,9 @@ build/
 .env
 .env.*
 !.env.example
+k8s/secret.yaml
+k8s/*.secret.yaml
+
 
 # OS files
 .DS_Store

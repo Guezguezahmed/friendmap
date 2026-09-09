@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { LocationService } from './location.service';
+import { LocationGateway } from './location.gateway';
 import { PublishLocationDto } from './dto/publish-location.dto';
 import { UpdateLocationSettingsDto } from './dto/update-settings.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -17,7 +18,10 @@ import { CurrentUser, RequestUser } from '../auth/decorators/current-user.decora
 @UseGuards(JwtAuthGuard)
 @Controller('location')
 export class LocationController {
-  constructor(private readonly locationService: LocationService) {}
+  constructor(
+    private readonly locationService: LocationService,
+    private readonly locationGateway: LocationGateway,
+  ) {}
 
   @Get('settings')
   async getSettings(@CurrentUser() user: RequestUser) {
@@ -29,7 +33,7 @@ export class LocationController {
     @CurrentUser() user: RequestUser,
     @Body() dto: UpdateLocationSettingsDto,
   ) {
-    return this.locationService.updateSettings(user.id, dto);
+    return this.locationGateway.broadcastSettingsChange(user, dto);
   }
 
   /**

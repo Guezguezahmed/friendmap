@@ -38,6 +38,11 @@ export class MetricsService {
     return this.registry.metrics();
   }
 
+  async getActiveWebsocketCount(): Promise<number> {
+    const metric = await this.activeWebsocketGauge.get();
+    return metric.values[0]?.value || 0;
+  }
+
   getContentType(): string {
     return this.registry.contentType;
   }

@@ -27,9 +27,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       if (typeof res === 'string') {
         message = res;
       } else if (typeof res === 'object' && res !== null) {
-        const obj = res as Record<string, any>;
-        message = obj.message || (status === HttpStatus.SERVICE_UNAVAILABLE ? 'Service Unavailable (Degraded Dependency)' : message);
-        error = obj.error || (status === HttpStatus.SERVICE_UNAVAILABLE ? 'Degraded Dependency' : error);
+        const obj = res as Record<string, unknown>;
+        const objMessage = typeof obj['message'] === 'string' || typeof obj['message'] === 'object' ? (obj['message'] as string | object) : null;
+        const objError = typeof obj['error'] === 'string' ? obj['error'] : null;
+        message = objMessage || (status === HttpStatus.SERVICE_UNAVAILABLE ? 'Service Unavailable (Degraded Dependency)' : message);
+        error = objError || (status === HttpStatus.SERVICE_UNAVAILABLE ? 'Degraded Dependency' : error);
       }
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled Exception at ${request.method} ${request.url}`, exception.stack);

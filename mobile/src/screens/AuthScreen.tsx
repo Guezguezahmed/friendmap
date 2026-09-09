@@ -26,12 +26,14 @@ export const AuthScreen: React.FC = () => {
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const handleToggleMode = (mode: boolean) => {
+    if (isLoading) return;
     setIsLogin(mode);
     clearError();
     setValidationError(null);
   };
 
   const handleSubmit = async () => {
+    if (isLoading) return;
     setValidationError(null);
 
     if (isLogin) {
@@ -43,6 +45,11 @@ export const AuthScreen: React.FC = () => {
     } else {
       if (!email.trim() || !identifier.trim() || !password.trim()) {
         setValidationError('Please fill in all registration fields.');
+        return;
+      }
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(email.trim())) {
+        setValidationError('Please enter a valid email address.');
         return;
       }
       if (password.length < 6) {
@@ -64,6 +71,7 @@ export const AuthScreen: React.FC = () => {
           { paddingTop: insets.top + 30, paddingBottom: insets.bottom + 30 },
         ]}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Brand Header */}
         <View style={styles.brandBox}>
@@ -83,12 +91,14 @@ export const AuthScreen: React.FC = () => {
           <TouchableOpacity
             style={[styles.tabBtn, isLogin && styles.tabBtnActive]}
             onPress={() => handleToggleMode(true)}
+            disabled={isLoading}
           >
             <Text style={[styles.tabText, isLogin && styles.tabTextActive]}>Sign In</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.tabBtn, !isLogin && styles.tabBtnActive]}
             onPress={() => handleToggleMode(false)}
+            disabled={isLoading}
           >
             <Text style={[styles.tabText, !isLogin && styles.tabTextActive]}>Create Account</Text>
           </TouchableOpacity>
@@ -115,6 +125,7 @@ export const AuthScreen: React.FC = () => {
                   onChangeText={setEmail}
                   autoCapitalize="none"
                   keyboardType="email-address"
+                  editable={!isLoading}
                 />
               </View>
             </View>
@@ -131,6 +142,7 @@ export const AuthScreen: React.FC = () => {
                 value={identifier}
                 onChangeText={setIdentifier}
                 autoCapitalize="none"
+                editable={!isLoading}
               />
             </View>
           </View>
@@ -146,10 +158,12 @@ export const AuthScreen: React.FC = () => {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
+                editable={!isLoading}
               />
               <TouchableOpacity
                 style={styles.eyeBtn}
                 onPress={() => setShowPassword(!showPassword)}
+                disabled={isLoading}
               >
                 {showPassword ? (
                   <EyeOff size={18} color="#94a3b8" />
@@ -189,6 +203,7 @@ export const AuthScreen: React.FC = () => {
                   <TouchableOpacity
                     key={u.email}
                     style={styles.demoPill}
+                    disabled={isLoading}
                     onPress={() => {
                       setIdentifier(u.email);
                       setPassword('password123');

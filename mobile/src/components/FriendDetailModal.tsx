@@ -7,9 +7,14 @@ import { X, EyeOff, Navigation, Clock, ShieldAlert } from 'lucide-react-native';
 interface FriendDetailModalProps {
   friend: LocationData | null;
   onClose: () => void;
+  onLocateFriend?: (lat: number, lng: number) => void;
 }
 
-export const FriendDetailModal: React.FC<FriendDetailModalProps> = ({ friend, onClose }) => {
+export const FriendDetailModal: React.FC<FriendDetailModalProps> = ({
+  friend,
+  onClose,
+  onLocateFriend,
+}) => {
   const { stopViewingFriend } = useLocation();
 
   if (!friend) return null;
@@ -83,6 +88,19 @@ export const FriendDetailModal: React.FC<FriendDetailModalProps> = ({ friend, on
 
           {/* Action Buttons */}
           <View style={styles.actionsRow}>
+            {onLocateFriend && (
+              <TouchableOpacity
+                style={styles.locateBtn}
+                onPress={() => {
+                  onLocateFriend(friend.latitude, friend.longitude);
+                  onClose();
+                }}
+                activeOpacity={0.8}
+              >
+                <Navigation size={16} color="#38bdf8" />
+                <Text style={styles.locateBtnText}>Focus on Map</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.stopBtn} onPress={handleStopViewing} activeOpacity={0.8}>
               <EyeOff size={16} color="#fca5a5" />
               <Text style={styles.stopBtnText}>Stop Viewing for this session</Text>
@@ -187,6 +205,22 @@ const styles = StyleSheet.create({
   actionsRow: {
     flexDirection: 'column',
     gap: 10,
+  },
+  locateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    paddingVertical: 14,
+    borderRadius: 14,
+    gap: 8,
+  },
+  locateBtnText: {
+    color: '#38bdf8',
+    fontSize: 14,
+    fontWeight: '700',
   },
   stopBtn: {
     flexDirection: 'row',

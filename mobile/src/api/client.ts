@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SharingMode } from '../types';
 
@@ -17,12 +17,27 @@ export const removeStoredToken = async (): Promise<void> => {
   return AsyncStorage.removeItem(TOKEN_KEY);
 };
 
-// Default backend URL for iOS simulator vs Android emulator vs custom IP
-export const DEFAULT_API_URL = Platform.select({
-  android: 'http://10.0.2.2:3000',
-  ios: 'http://localhost:3000',
-  default: 'http://localhost:3000',
-});
+// Auto-detect backend host for physical phone (Expo Go LAN IP) vs iOS Simulator vs Android Emulator
+const resolveBaseUrl = (): string => {
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    return process.env.EXPO_PUBLIC_API_URL;
+  }
+  // When running on a physical phone via Expo Go, Metro host URI contains the host machine's LAN IP
+  const scriptURL = NativeModules.SourceCode?.scriptURL;
+  if (scriptURL) {
+    const match = scriptURL.match(/^https?:\/\/([^:/]+)/);
+    if (match && match[1] && match[1] !== 'localhost' && match[1] !== '127.0.0.1') {
+      return `http://${match[1]}:3000`;
+    }
+  }
+  return Platform.select({
+    android: 'http://10.0.2.2:3000',
+    ios: 'http://localhost:3000',
+    default: 'http://localhost:3000',
+  }) as string;
+};
+
+export const DEFAULT_API_URL = resolveBaseUrl();
 
 export const apiClient = axios.create({
   baseURL: DEFAULT_API_URL,

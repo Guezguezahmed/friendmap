@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { FriendshipStatus } from '@prisma/client';
+import { FriendshipStatus, SharingMode } from '@prisma/client';
 
 @Injectable()
 export class FriendsService {
@@ -182,6 +182,13 @@ export class FriendsService {
             email: true,
             username: true,
             avatarUrl: true,
+            locationSetting: {
+              select: {
+                mode: true,
+                allowList: true,
+                blockList: true,
+              },
+            },
           },
         },
         addressee: {
@@ -190,6 +197,13 @@ export class FriendsService {
             email: true,
             username: true,
             avatarUrl: true,
+            locationSetting: {
+              select: {
+                mode: true,
+                allowList: true,
+                blockList: true,
+              },
+            },
           },
         },
       },
@@ -198,10 +212,33 @@ export class FriendsService {
     return friendships.map((f) => {
       const isRequester = f.requesterId === userId;
       const friendUser = isRequester ? f.addressee : f.requester;
+      const setting = friendUser.locationSetting;
+      const mode = setting?.mode ?? SharingMode.EVERYONE;
+      const allowList = setting?.allowList ?? [];
+      const blockList = setting?.blockList ?? [];
+
+      let isSharingWithYou = false;
+      if (mode === SharingMode.GHOST) {
+        isSharingWithYou = false;
+      } else if (mode === SharingMode.EVERYONE) {
+        isSharingWithYou = true;
+      } else if (mode === SharingMode.SELECTED) {
+        isSharingWithYou = allowList.includes(userId);
+      } else if (mode === SharingMode.EXCEPT) {
+        isSharingWithYou = !blockList.includes(userId);
+      }
+
       return {
         friendshipId: f.id,
-        user: friendUser,
+        user: {
+          id: friendUser.id,
+          email: friendUser.email,
+          username: friendUser.username,
+          avatarUrl: friendUser.avatarUrl,
+        },
         since: f.updatedAt,
+        sharingMode: mode,
+        isSharingWithYou,
       };
     });
   }

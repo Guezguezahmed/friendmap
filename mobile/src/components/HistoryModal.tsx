@@ -9,14 +9,19 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useLocation } from '../context/LocationContext';
-import { X, Clock, MapPin, Trash2 } from 'lucide-react-native';
+import { X, Clock, MapPin, Trash2, Navigation } from 'lucide-react-native';
 
 interface HistoryModalProps {
   visible: boolean;
   onClose: () => void;
+  onFocusTrail?: () => void;
 }
 
-export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose }) => {
+export const HistoryModal: React.FC<HistoryModalProps> = ({
+  visible,
+  onClose,
+  onFocusTrail,
+}) => {
   const { myHistory, isLoadingHistory, fetchHistory, clearHistoryTrail } = useLocation();
 
   useEffect(() => {
@@ -58,10 +63,24 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({ visible, onClose }) 
             <ScrollView style={styles.scrollList} showsVerticalScrollIndicator={false}>
               <View style={styles.metaRow}>
                 <Text style={styles.countText}>{myHistory.length} positions recorded</Text>
-                <TouchableOpacity style={styles.clearBtn} onPress={clearHistoryTrail}>
-                  <Trash2 size={14} color="#fca5a5" />
-                  <Text style={styles.clearBtnText}>Hide Trail</Text>
-                </TouchableOpacity>
+                <View style={styles.metaActions}>
+                  {onFocusTrail && (
+                    <TouchableOpacity
+                      style={styles.focusBtn}
+                      onPress={() => {
+                        onFocusTrail();
+                        onClose();
+                      }}
+                    >
+                      <Navigation size={13} color="#38bdf8" />
+                      <Text style={styles.focusBtnText}>Focus Map</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity style={styles.clearBtn} onPress={clearHistoryTrail}>
+                    <Trash2 size={13} color="#fca5a5" />
+                    <Text style={styles.clearBtnText}>Hide Trail</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {myHistory.map((pt, idx) => (
@@ -167,6 +186,27 @@ const styles = StyleSheet.create({
     color: '#818cf8',
     fontSize: 12,
     fontWeight: '600',
+  },
+  metaActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  focusBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+  },
+  focusBtnText: {
+    color: '#38bdf8',
+    fontSize: 11,
+    fontWeight: '700',
   },
   clearBtn: {
     flexDirection: 'row',

@@ -1,12 +1,21 @@
 import { Injectable, ExecutionContext, Logger } from '@nestjs/common';
 import { ThrottlerGuard, ThrottlerException } from '@nestjs/throttler';
+import { ThrottlerLimitDetail } from '@nestjs/throttler/dist/throttler.guard.interface';
 import * as jwt from 'jsonwebtoken';
+
+interface RequestWithUserAndHeaders {
+  user?: { id?: string };
+  headers?: Record<string, string | string[] | undefined>;
+  ips?: string[];
+  ip?: string;
+  [key: string]: unknown;
+}
 
 @Injectable()
 export class UserAwareThrottlerGuard extends ThrottlerGuard {
   private readonly guardLogger = new Logger(UserAwareThrottlerGuard.name);
 
-  protected async getTracker(req: Record<string, any>): Promise<string> {
+  protected async getTracker(req: RequestWithUserAndHeaders): Promise<string> {
     // 1. If req.user is already populated by an upstream guard
     if (req.user && req.user.id) {
       return `user:${req.user.id}`;
@@ -32,23 +41,24 @@ export class UserAwareThrottlerGuard extends ThrottlerGuard {
     if (typeof forwarded === 'string' && forwarded.length > 0) {
       return forwarded.split(',')[0].trim();
     }
-    return req.ips?.length ? req.ips[0] : req.ip;
+    return req.ips?.length ? req.ips[0] : (req.ip || '127.0.0.1');
   }
 
   protected async throwThrottlingException(
     context: ExecutionContext,
-    throttlerLimitDetail?: any,
+    throttlerLimitDetail?: ThrottlerLimitDetail,
   ): Promise<void> {
-    const req = context.switchToHttp().getRequest();
+    const req = context.switchToHttp().getRequest<RequestWithUserAndHeaders>();
     const tracker = await this.getTracker(req);
     this.guardLogger.warn(
       JSON.stringify({
         rejectionReason: 'rate_limited',
         tracker,
-        limit: throttlerLimitDetail.limit,
-        ttl: throttlerLimitDetail.ttl,
+        limit: throttlerLimitDetail?.limit,
+        ttl: throttlerLimitDetail?.ttl,
       }),
     );
     throw new ThrottlerException();
   }
 }
+

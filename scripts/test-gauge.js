@@ -3,9 +3,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const tokens = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../load-tokens.json')));
-const token1 = tokens[0];
-const token2 = tokens[1];
+async function login(identifier) {
+  const res = await fetch('http://localhost:8000/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, password: 'password123' }),
+  });
+  const data = await res.json();
+  return data.accessToken;
+}
 
 function fetchGauge() {
   return new Promise((resolve, reject) => {
@@ -20,18 +26,29 @@ function fetchGauge() {
   });
 }
 
+async function fetchHealth() {
+  const res = await fetch('http://localhost:3001/health');
+  const data = await res.json();
+  return data.info?.websockets || data.details?.websockets;
+}
+
 async function run() {
-  console.log('--- Initial Gauge Reading ---');
-  console.log(await fetchGauge());
+  console.log('Logging in Alice and Bob...');
+  const tokenAlice = await login('alice@example.com');
+  const tokenBob = await login('bob@example.com');
+
+  console.log('--- Initial Gauge & Health Reading ---');
+  console.log('Metrics Prometheus:', await fetchGauge());
+  console.log('/health websockets:', JSON.stringify(await fetchHealth()));
 
   console.log('\nConnecting 2 WebSocket clients...');
   const socket1 = io('http://localhost:3001', {
-    auth: { token: token1 },
+    auth: { token: tokenAlice },
     transports: ['websocket'],
   });
 
   const socket2 = io('http://localhost:3001', {
-    auth: { token: token2 },
+    auth: { token: tokenBob },
     transports: ['websocket'],
   });
 
@@ -46,20 +63,22 @@ async function run() {
   });
 
   // Short delay for server to register connection
-  await new Promise((r) => setTimeout(r, 200));
+  await new Promise((r) => setTimeout(r, 400));
 
-  console.log('\n--- Gauge Reading With 2 Connected Clients ---');
-  console.log(await fetchGauge());
+  console.log('\n--- Reading With 2 Connected Clients ---');
+  console.log('Metrics Prometheus:', await fetchGauge());
+  console.log('/health websockets:', JSON.stringify(await fetchHealth()));
 
   console.log('\nDisconnecting both clients...');
   socket1.disconnect();
   socket2.disconnect();
 
   // Short delay for server to register disconnect
-  await new Promise((r) => setTimeout(r, 400));
+  await new Promise((r) => setTimeout(r, 500));
 
-  console.log('\n--- Gauge Reading After Disconnecting Both Clients ---');
-  console.log(await fetchGauge());
+  console.log('\n--- Reading After Disconnecting Both Clients ---');
+  console.log('Metrics Prometheus:', await fetchGauge());
+  console.log('/health websockets:', JSON.stringify(await fetchHealth()));
 }
 
 run().catch(console.error);

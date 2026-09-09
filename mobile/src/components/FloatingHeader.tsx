@@ -69,8 +69,8 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = ({
         <Image
           source={{
             uri:
-              user?.avatarUrl ||
-              `https://api.dicebear.com/7.x/bottts/svg?seed=${user?.username || 'user'}`,
+              user?.avatarUrl?.replace('/svg?', '/png?').replace(/\.svg$/, '.png') ||
+              `https://api.dicebear.com/7.x/bottts/png?seed=${user?.username || 'user'}`,
           }}
           style={styles.avatar}
         />
@@ -95,7 +95,9 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = ({
         activeOpacity={0.8}
       >
         {badge.icon}
-        <Text style={[styles.privacyText, { color: badge.color }]}>{badge.label}</Text>
+        <Text style={[styles.privacyText, { color: badge.color }]} numberOfLines={1}>
+          {badge.label}
+        </Text>
       </TouchableOpacity>
     </View>
   );

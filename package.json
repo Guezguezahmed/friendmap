@@ -13,9 +13,9 @@
     "backend:build": "npm --prefix backend run build",
     "infra:up": "docker compose up -d postgres redis",
     "infra:down": "docker compose down",
-    "verify:scaling": "node verify-cross-instance.js",
-    "loadtest:ingest": "k6 run loadtest-ingest.js",
-    "loadtest:ws": "k6 run loadtest-ws.js",
+    "verify:scaling": "node scripts/verify-cross-instance.js",
+    "loadtest:ingest": "k6 run scripts/loadtest-ingest.js",
+    "loadtest:ws": "k6 run scripts/loadtest-ws.js",
     "test:property": "npm --prefix backend run test:property"
   },
   "dependencies": {

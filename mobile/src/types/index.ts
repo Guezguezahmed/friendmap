@@ -12,6 +12,8 @@ export interface FriendRelation {
   friendshipId: string;
   user: User;
   since: string;
+  sharingMode?: SharingMode;
+  isSharingWithYou?: boolean;
 }
 
 export interface FriendRequest {

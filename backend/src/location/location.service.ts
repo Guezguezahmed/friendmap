@@ -183,6 +183,17 @@ export class LocationService {
     return this.redisService.getLatestLocation(userId);
   }
 
+  async getUserProfile(userId: string): Promise<{ username: string; avatarUrl: string | null } | null> {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { username: true, avatarUrl: true },
+    });
+  }
+
+  async getUserSettings(userId: string) {
+    return this.getSettings(userId);
+  }
+
   /**
    * Returns own 24h history. PRD: "Never anyone else's."
    */

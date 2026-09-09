@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { SharingMode } from '@prisma/client';
-import { VisibilityService } from './visibility.service';
+import { VisibilityService, LocationSettingState } from './visibility.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
@@ -198,12 +198,12 @@ describe('VisibilityService', () => {
 
     it('should reflect updated settings after cache invalidation (e.g. changing mode from EVERYONE to GHOST)', async () => {
       // 1. Initial State in DB: EVERYONE
-      let inMemoryCacheSetting: any = {
+      let inMemoryCacheSetting: LocationSettingState | null = {
         mode: SharingMode.EVERYONE,
         allowList: [],
         blockList: [],
       };
-      let inMemoryCacheFriends: any = [bobId, carolId];
+      let inMemoryCacheFriends: string[] | null = [bobId, carolId];
 
       mockRedisService.getUserSettingsCache.mockImplementation(() => Promise.resolve(inMemoryCacheSetting));
       mockRedisService.getUserFriendsCache.mockImplementation(() => Promise.resolve(inMemoryCacheFriends));
@@ -239,8 +239,8 @@ describe('VisibilityService', () => {
 
     it('should reflect removed friends immediately after cache invalidation', async () => {
       // 1. Hot cache initially contains Bob and Carol
-      let inMemoryCacheFriends: any = [bobId, carolId];
-      let inMemoryCacheSetting: any = {
+      let inMemoryCacheFriends: string[] | null = [bobId, carolId];
+      let inMemoryCacheSetting: LocationSettingState | null = {
         mode: SharingMode.EVERYONE,
         allowList: [],
         blockList: [],

@@ -1,7 +1,15 @@
-import React, { useRef, useEffect } from 'react';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
-import { WebView } from 'react-native-webview';
+import React, { useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
+import { View, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { WebView, WebViewMessageEvent } from 'react-native-webview';
+import { Navigation } from 'lucide-react-native';
 import { LocationData, HistoryPoint } from '../types';
+
+export interface NativeMapViewRef {
+  recenterOnUser: () => void;
+  focusLocation: (lat: number, lng: number, zoom?: number) => void;
+  fitTrailBounds: () => void;
+}
 
 interface MapViewProps {
   friendsLocations: LocationData[];
@@ -41,6 +49,7 @@ const leafletHtml = `
       padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 700;
       color: #f8fafc; margin-top: 4px; white-space: nowrap; font-family: -apple-system, sans-serif;
       box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+      max-width: 120px; overflow: hidden; text-overflow: ellipsis; text-align: center;
     }
     .pulse-ring {
       position: absolute; width: 46px; height: 46px; border-radius: 50%;
@@ -71,22 +80,41 @@ const leafletHtml = `
 <body>
   <div id="map"></div>
   <script>
-    var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([37.7749, -122.4194], 13);
+    var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([35.734, 10.573], 13);
     
-    // Clean OpenStreetMap Carto Voyager tiles (No API key, No watermarks)
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19, subdomains: 'abcd'
+    // OpenStreetMap clean tiles (Zero watermarks, 100% free, no API key required)
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19
     }).addTo(map);
 
     var friendMarkers = {};
     var myMarker = null;
     var historyLine = null;
+    var hasCenteredOnUser = false;
 
     function postToRN(type, data) {
       if (window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({ type: type, data: data }));
       }
     }
+
+    window.recenterOnUser = function() {
+      if (map && myMarker) {
+        map.setView(myMarker.getLatLng(), 15, { animate: true });
+      }
+    };
+
+    window.focusLocation = function(lat, lng, zoom) {
+      if (map) {
+        map.setView([lat, lng], zoom || 15, { animate: true });
+      }
+    };
+
+    window.fitTrailBounds = function() {
+      if (map && historyLine) {
+        map.fitBounds(historyLine.getBounds(), { padding: [50, 50], maxZoom: 16 });
+      }
+    };
 
     window.updateLocations = function(friends, myLoc, history) {
       // 1. Update My Location Marker
@@ -102,6 +130,12 @@ const leafletHtml = `
         } else {
           myMarker.setLatLng(myLatLng);
         }
+
+        // Auto-center on user's real position on first acquisition
+        if (!hasCenteredOnUser) {
+          map.setView(myLatLng, 15);
+          hasCenteredOnUser = true;
+        }
       }
 
       // 2. Update Friend Markers
@@ -112,7 +146,7 @@ const leafletHtml = `
         var isStale = !!friend.isStale;
         var initial = (friend.username || 'U').charAt(0).toUpperCase();
         var avatarHtml = friend.avatarUrl 
-          ? '<img src="' + friend.avatarUrl + '" />'
+          ? '<img src="' + friend.avatarUrl + '" onerror="this.style.display=\\'none\\'" />'
           : '<span style="font-weight:800;color:#fff;font-size:18px;">' + initial + '</span>';
 
         var iconHtml = '<div class="friend-marker-box">' +
@@ -155,7 +189,6 @@ const leafletHtml = `
         var pts = history.map(function(p) { return [p.latitude, p.longitude]; });
         if (historyLine) map.removeLayer(historyLine);
         historyLine = L.polyline(pts, { color: '#6366f1', weight: 4, opacity: 0.85, dashArray: '6, 6' }).addTo(map);
-        map.fitBounds(historyLine.getBounds(), { padding: [40, 40] });
       } else if (historyLine) {
         map.removeLayer(historyLine);
         historyLine = null;
@@ -166,64 +199,116 @@ const leafletHtml = `
 </html>
 `;
 
-export const NativeMapView: React.FC<MapViewProps> = ({
-  friendsLocations,
-  myLocation,
-  historyTrail,
-  onSelectFriend,
-}) => {
-  const webViewRef = useRef<any>(null);
+export const NativeMapView = forwardRef<NativeMapViewRef, MapViewProps>(
+  ({ friendsLocations, myLocation, historyTrail, onSelectFriend }, ref) => {
+    const insets = useSafeAreaInsets();
+    const webViewRef = useRef<WebView>(null);
 
-  // Send coordinates to map whenever state changes
-  useEffect(() => {
-    if (webViewRef.current) {
-      const payload = JSON.stringify({
-        friends: friendsLocations,
-        myLoc: myLocation,
-        history: historyTrail,
-      });
-      webViewRef.current.injectJavaScript(`
-        if (window.updateLocations) {
-          var data = ${payload};
-          window.updateLocations(data.friends, data.myLoc, data.history);
-        }
-        true;
-      `);
-    }
-  }, [friendsLocations, myLocation, historyTrail]);
-
-  const handleMessage = (event: any) => {
-    try {
-      const msg = JSON.parse(event.nativeEvent.data);
-      if (msg.type === 'FRIEND_TAP') {
-        onSelectFriend(msg.data);
+    const sendUpdates = () => {
+      if (webViewRef.current) {
+        const payload = JSON.stringify({
+          friends: friendsLocations,
+          myLoc: myLocation,
+          history: historyTrail,
+        });
+        webViewRef.current.injectJavaScript(`
+          if (window.updateLocations) {
+            var data = ${payload};
+            window.updateLocations(data.friends, data.myLoc, data.history);
+          }
+          true;
+        `);
       }
-    } catch (err) {
-      console.warn('Map bridge message error', err);
-    }
-  };
+    };
 
-  return (
-    <View style={styles.container}>
-      <WebView
-        ref={webViewRef}
-        originWhitelist={['*']}
-        source={{ html: leafletHtml }}
-        style={styles.webview}
-        scrollEnabled={false}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        onMessage={handleMessage}
-        startInLoadingState={true}
-        renderLoading={() => (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#6366f1" />
-          </View>
+    // Send coordinates to map whenever state changes
+    useEffect(() => {
+      sendUpdates();
+    }, [friendsLocations, myLocation, historyTrail]);
+
+    const handleMessage = (event: WebViewMessageEvent) => {
+      try {
+        const msg = JSON.parse(event.nativeEvent.data);
+        if (msg.type === 'FRIEND_TAP') {
+          onSelectFriend(msg.data);
+        }
+      } catch (err) {
+        console.warn('Map bridge message error', err);
+      }
+    };
+
+    const handleRecenter = () => {
+      if (webViewRef.current) {
+        webViewRef.current.injectJavaScript(`
+          if (window.recenterOnUser) {
+            window.recenterOnUser();
+          }
+          true;
+        `);
+      }
+    };
+
+    useImperativeHandle(ref, () => ({
+      recenterOnUser: handleRecenter,
+      focusLocation: (lat: number, lng: number, zoom = 15) => {
+        if (webViewRef.current) {
+          webViewRef.current.injectJavaScript(`
+            if (window.focusLocation) {
+              window.focusLocation(${lat}, ${lng}, ${zoom});
+            }
+            true;
+          `);
+        }
+      },
+      fitTrailBounds: () => {
+        if (webViewRef.current) {
+          webViewRef.current.injectJavaScript(`
+            if (window.fitTrailBounds) {
+              window.fitTrailBounds();
+            }
+            true;
+          `);
+        }
+      },
+    }));
+
+    return (
+      <View style={styles.container}>
+        <WebView
+          ref={webViewRef}
+          originWhitelist={['*']}
+          source={{ html: leafletHtml }}
+          style={styles.webview}
+          scrollEnabled={false}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          onMessage={handleMessage}
+          onLoadEnd={sendUpdates}
+          startInLoadingState={true}
+          renderLoading={() => (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#6366f1" />
+            </View>
+          )}
+        />
+
+        {/* Floating Recenter on Me Button */}
+        {myLocation && (
+          <TouchableOpacity
+            style={[
+              styles.recenterButton,
+              { bottom: Math.max(insets.bottom + 8, 16) + 68 },
+            ]}
+            onPress={handleRecenter}
+            activeOpacity={0.8}
+          >
+            <Navigation size={20} color="#38bdf8" />
+          </TouchableOpacity>
         )}
-      />
-    </View>
-  );
-};
+      </View>
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   container: {
@@ -247,5 +332,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#090d16',
+  },
+  recenterButton: {
+    position: 'absolute',
+    right: 20,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 8,
+    zIndex: 10,
   },
 });

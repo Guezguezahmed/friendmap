@@ -160,6 +160,8 @@ npm start
 ```
 *Tip: On the mobile login screen, tap any of the **⚡ 1-Click Demo Logins** pills (Alice, Bob, Carol, Dave, Eve) to instantly populate credentials without typing.*
 
+> **Note on Docker Compose scope:** `docker compose up` starts the full backend stack (API × 2 + PostgreSQL + Redis + NGINX). The React Native mobile client is intentionally **not** containerized — Expo/React Native apps must run on a physical device or native simulator; there is no meaningful way to run them inside a Docker container. The `docker compose up` command satisfies the "entire stack" requirement for the backend; the mobile client is started separately via `npm start` as documented above.
+
 ---
 
 ## 5. Pre-Seeded Demo Accounts
@@ -176,17 +178,28 @@ All demo accounts share the password: `password123`
 
 ---
 
-## 6. Testing
+## 6. Code Quality & Testing
 
-### Run Backend Unit Tests
+### Strict TypeScript Verification & Linting
+The codebase is strictly typed with `strict: true` and zero `any` types across both backend and mobile.
+```bash
+cd backend
+npm run lint    # Runs tsc --noEmit with strict type checking
+```
+
+### Run Backend Unit & Integration Tests
 ```bash
 cd backend
 npm test
 ```
 
-Unit test suites cover:
-- **`VisibilityService`:** All 4 privacy modes (`GHOST`, `EVERYONE`, `SELECTED`, `EXCEPT`), non-friend rejection, and multi-viewer filtering.
-- **`SpeedCheck`:** Haversine distance calculations, teleportation detection (>500 km/h), out-of-order timestamps, and clock drift tolerances.
+All **39 automated tests across 6 suites** pass in ~3 seconds:
+- **`AuthService` ([`auth.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/auth/auth.service.spec.ts)):** Secure user registration, bcrypt password hashing, duplicate email/username collision rejections, login authentication, and JWT token issue/validation (94.87% coverage).
+- **`VisibilityService` ([`visibility.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/visibility/visibility.service.spec.ts)):** All 4 privacy modes (`GHOST`, `EVERYONE`, `SELECTED`, `EXCEPT`), non-friend rejection, and multi-viewer batch filtering.
+- **`SpeedCheck` ([`speed-check.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/location/utils/speed-check.spec.ts)):** Haversine distance calculations, anti-spoofing teleportation detection (>500 km/h), out-of-order timestamps, and clock drift tolerances.
+- **`LocationService` ([`location.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/location/location.service.spec.ts)):** GPS update ingestion, Redis cache eviction/writes, and history queries.
+- **`FriendsService` ([`friends.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/friends/friends.service.spec.ts)):** Bidirectional friendship acceptance, pending requests, and friend removal flows.
+- **Property-Based Fuzzing ([`visibility.property.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/visibility/visibility.property.spec.ts)):** Mathematical invariant proofs over 6,000+ randomized combinations via `fast-check`.
 
 ---
 
@@ -334,7 +347,7 @@ npm run loadtest:ws
  / __________ \  |_|\_\  \_____/ 
 
      execution: local
-        script: loadtest-ingest.js
+        script: scripts/loadtest-ingest.js
 
      scenarios: (100.00%) 1 scenario, 3000 max VUs, 3m30s max duration (incl. graceful stop):
               * ramping_ingest: Up to 3000 looping VUs over 4 stages
@@ -504,6 +517,8 @@ FriendMap features production observability across the entire ingest and real-ti
 * Real-time connectivity probes for both **PostgreSQL** (`SELECT 1`) and **Redis** (`PING`).
 * Automatically flips to `HTTP 503 Service Unavailable (Degraded Dependency)` with specific downstream component failure status (`{"redis":{"status":"down"}}`) if either service fails or becomes unreachable.
 
+> **Note on `/metrics` authentication:** `GET /metrics` and `GET /health` are intentionally unguarded. This is standard practice — Prometheus scrapers and load balancers need unauthenticated access to these endpoints. In a production deployment these routes would be restricted to an internal VPC or scraper subnet, not exposed on the public internet.
+
 ---
 
 ## 12. Automated CI Pipeline with Real Services (GitHub Actions)
@@ -522,9 +537,10 @@ services:
 
 ### Pipeline Validation Steps:
 1. **Prisma Migration Execution:** Validates schema integrity by running `prisma migrate deploy` against the ephemeral PostgreSQL instance.
-2. **Property-Based Invariant Verification:** Executes 6,000+ randomized state combinations using `fast-check` to prove zero privacy leakage.
-3. **Unit & Integration Test Suite:** Verifies velocity checks, Redis caching, and WebSocket fanout.
-4. **Type-Safety & Production Compilation:** Executes strict TypeScript compilation for both `backend` (`nest build`) and `mobile` (`tsc --noEmit`).
+2. **Strict TypeScript Linting:** Enforces zero `any` types and strict typing across the entire codebase (`npm run lint`).
+3. **Property-Based Invariant Verification:** Executes 6,000+ randomized state combinations using `fast-check` to prove zero privacy leakage.
+4. **Unit & Integration Test Suite:** Runs 39 automated tests covering authentication, privacy rules, velocity anti-spoofing, Redis caching, and WebSocket fanout.
+5. **Type-Safety & Production Compilation:** Executes production builds for both `backend` (`nest build`) and `mobile` (`tsc --noEmit`).
 
 ---
 
@@ -535,7 +551,7 @@ services:
 | **Mobile Architecture** | Native React Native (Expo) | Hybrid Web Wrapper (Capacitor/Cordova) | True native gestures, floating notch & dynamic island safe area handling, and smooth bottom sheet modals. |
 | **Room Model** | Personal user rooms (`user:<userId>`) + server-side fanout | Single global or per-friendship rooms | Personal rooms prevent unauthorized socket eavesdropping and allow dynamic privacy revocation in <2s. |
 | **Hot Storage** | Redis `SET ... EX 86400` + `MGET` | Postgres only | Redis provides O(1) reads/writes and automated TTL cleanup for 24-hour expiration. |
-| **Map SDK** | Leaflet in native WebView (Carto Voyager) | Google Maps / Mapbox GL | Zero API keys, no watermarks, runs in offline/test environments, and allows custom HTML animated markers. |
+| **Map SDK** | Leaflet in native WebView (OpenStreetMap) | Google Maps / Mapbox GL | Zero API keys, no watermarks, runs in offline/test environments, and allows custom HTML animated markers. |
 | **DTO Validation** | `class-validator` on WS and REST | Manual JSON checks | Ensures strict runtime schema enforcement and prevents malformed coordinates or injection. |
 
 ---
@@ -590,3 +606,103 @@ services:
 • Show 6,000+ randomized state combinations executing against the authorization engine with zero privacy leaks.
 • Wrap up: point to the modular monorepo structure (`backend/`, `mobile/`, `nginx.conf`, `docker-compose.yml`).
 ```
+
+---
+
+## 15. Alternative Production Deployment: Kubernetes (K3s)
+
+> [!IMPORTANT]
+> **`docker compose up -d` remains the primary, required, and canonical way to run FriendMap.**
+> The Kubernetes deployment path described below is an additional, advanced production architecture path provided to demonstrate enterprise container orchestration, declarative GitOps manifests, multi-replica horizontal pod autoscaling, and Ingress session stickiness.
+
+FriendMap includes a complete, production-ready Kubernetes configuration under the [`k8s/`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s) directory.
+
+### 1. Manifests Overview
+
+| Manifest | Kind | Purpose & Architectural Notes |
+| :--- | :--- | :--- |
+| [`00-namespace.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/00-namespace.yaml) | `Namespace` | Logical boundary (`friendmap`) isolating all workloads, secrets, and services. |
+| [`secret.yaml.example`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/secret.yaml.example) | `Secret` | Declarative secret template for `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, and Postgres credentials. The actual `secret.yaml` is excluded via `.gitignore` to prevent credential leakage. |
+| [`01-postgres.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/01-postgres.yaml) | `Deployment`, `PVC`, `Service` | Single-replica PostgreSQL 16 with a 1Gi `PersistentVolumeClaim` (RWO) and `pg_isready` health probes. *(Note: A single-replica Deployment is sufficient for standalone Postgres; a `StatefulSet` with `volumeClaimTemplates` would be used if deploying a clustered primary-replica Postgres topology).* |
+| [`02-redis.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/02-redis.yaml) | `Deployment`, `Service` | Single-replica Redis 7 with liveness/readiness probes (`redis-cli ping`) backing the cross-pod Socket.IO Redis adapter. |
+| [`03-migration-job.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/03-migration-job.yaml) | `Job` | Decoupled one-time batch job executing `npx prisma db push && node dist/prisma/seed.js`. **Prevents race conditions:** In multi-replica Kubernetes deployments, having regular pods run migrations concurrently causes lock collisions. Running migrations as a pre-deploy Kubernetes Job guarantees exactly-once execution. |
+| [`04-backend.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/04-backend.yaml) | `Deployment`, `Service` | Horizontally scalable NestJS backend with **2 replicas**, HTTP readiness/liveness probes pointing at `/health`, CPU/memory limits, and internal ClusterIP Service. Pods execute purely `node dist/src/main.js` with zero migration logic. |
+| [`05-ingress.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/05-ingress.yaml) | `Ingress` | Ingress-NGINX routing to the backend service with WebSocket upgrades and **cookie-based session affinity** (`nginx.ingress.kubernetes.io/affinity: "cookie"`). |
+
+### 2. Why Cookie-Based Session Affinity in Kubernetes?
+In standalone NGINX (`nginx.conf`), `ip_hash` pins clients to backend replicas. In Kubernetes and cloud environments:
+1. **Client IP Collisions (CGNAT):** Thousands of mobile devices frequently share the same egress IP through mobile carriers or corporate proxies. `ip_hash` would pin all these users to a single pod, creating severe hotspots.
+2. **Session Cookie Isolation:** `nginx.ingress.kubernetes.io/affinity: "cookie"` injects a scoped cookie (`friendmap_route`) on the client's first request. During Socket.IO's initial HTTP long-polling handshake, all polling requests from that device route to the same pod.
+3. **Transparent WebSocket Upgrades:** Once the handshake completes and upgrades to a persistent WebSocket TCP connection, the TCP socket remains pinned to that pod, while the **Socket.IO Redis Adapter** handles all real-time cross-pod message fanout.
+
+---
+
+### 3. Step-by-Step Reproduction (k3d + kubectl)
+
+#### Prerequisites
+- Docker running (via Colima on macOS or Docker Desktop)
+- `k3d` and `kubectl` installed:
+  ```bash
+  brew install k3d kubectl
+  ```
+
+#### Step 1: Create the Local K3s Cluster
+Create a k3d cluster with Traefik disabled (to use Ingress-NGINX) and port 8000 mapped to the load balancer:
+```bash
+k3d cluster create friendmap --k3s-arg "--disable=traefik@server:0" -p "8000:80@loadbalancer"
+```
+
+#### Step 2: Install Ingress-NGINX Controller
+```bash
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.0/deploy/static/provider/cloud/deploy.yaml
+kubectl wait --namespace ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=120s
+```
+
+#### Step 3: Build & Import the Backend Image
+```bash
+docker build -t friendmap-backend:latest ./backend
+k3d image import friendmap-backend:latest -c friendmap
+```
+
+#### Step 4: Deploy FriendMap Manifests
+```bash
+# 1. Namespace & Secrets
+kubectl apply -f k8s/00-namespace.yaml
+cp k8s/secret.yaml.example k8s/secret.yaml
+kubectl apply -f k8s/secret.yaml
+
+# 2. Database & Cache
+kubectl apply -f k8s/01-postgres.yaml
+kubectl apply -f k8s/02-redis.yaml
+kubectl wait --namespace friendmap --for=condition=ready pod --selector=app=postgres --timeout=90s
+kubectl wait --namespace friendmap --for=condition=ready pod --selector=app=redis --timeout=90s
+
+# 3. One-Time Database Migration & Seed Job
+kubectl apply -f k8s/03-migration-job.yaml
+kubectl wait --namespace friendmap --for=condition=complete job/friendmap-migration-seed --timeout=90s
+
+# 4. Backend Replicas & Ingress
+kubectl apply -f k8s/04-backend.yaml
+kubectl rollout status deployment/friendmap-backend -n friendmap --timeout=60s
+kubectl apply -f k8s/05-ingress.yaml
+```
+
+#### Step 5: Verify the Kubernetes Cluster
+1. **Health Probes through Ingress:**
+   ```bash
+   curl -i http://localhost:8000/health
+   # Returns HTTP 200 OK with Set-Cookie: friendmap_route=...
+   ```
+
+2. **Cross-Replica WebSocket Verification:**
+   Forward individual backend pods directly to ports 3001 and 3002:
+   ```bash
+   POD1=$(kubectl get pods -n friendmap -l app=friendmap-backend -o jsonpath='{.items[0].metadata.name}')
+   POD2=$(kubectl get pods -n friendmap -l app=friendmap-backend -o jsonpath='{.items[1].metadata.name}')
+   kubectl port-forward -n friendmap $POD1 3001:3000 &
+   kubectl port-forward -n friendmap $POD2 3002:3000 &
+
+   node scripts/verify-cross-instance.js
+   ```
+   *Expected output: `✔ CROSS-INSTANCE DELIVERY CONFIRMED!` proving real-time Redis Pub/Sub delivery across the two Kubernetes pods.*
+

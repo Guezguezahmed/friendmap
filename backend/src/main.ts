@@ -41,8 +41,9 @@ async function bootstrap() {
   try {
     await redisIoAdapter.connectToRedis();
     app.useWebSocketAdapter(redisIoAdapter);
-  } catch (err: any) {
-    logger.warn(`Redis adapter initialization failed: ${err.message}. Falling back to default adapter.`);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn(`Redis adapter initialization failed: ${message}. Falling back to default adapter.`);
   }
 
   const port = process.env.PORT || 3000;

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
 import { User } from '../types';
 import { authApi, setStoredToken, removeStoredToken, getStoredToken } from '../api/client';
 import { socketService } from '../socket/socket';
@@ -33,7 +34,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (savedToken) {
         setToken(savedToken);
         const res = await authApi.getMe();
-        setUser(res.data);
+        setUser(res.data.user || res.data);
         socketService.connect(savedToken);
       }
     } catch {
@@ -57,8 +58,19 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setUser(userData);
       socketService.connect(accessToken);
       return true;
-    } catch (err: any) {
-      const msg = err.response?.data?.message || 'Login failed. Please check your credentials.';
+    } catch (err: unknown) {
+      let msg = 'Login failed. Please check your credentials.';
+      if (axios.isAxiosError(err)) {
+        console.error('Login error details:', err.response?.data || err.message);
+        const data = err.response?.data as { message?: string | string[] } | undefined;
+        if (data?.message) {
+          msg = Array.isArray(data.message) ? data.message.join(', ') : data.message;
+        } else if (err.message) {
+          msg = `${err.message} (Is backend running?)`;
+        }
+      } else if (err instanceof Error) {
+        msg = err.message;
+      }
       setError(msg);
       return false;
     } finally {
@@ -78,8 +90,19 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setUser(userData);
       socketService.connect(accessToken);
       return true;
-    } catch (err: any) {
-      const msg = err.response?.data?.message || 'Registration failed. Please try again.';
+    } catch (err: unknown) {
+      let msg = 'Registration failed. Please try again.';
+      if (axios.isAxiosError(err)) {
+        console.error('Registration error details:', err.response?.data || err.message);
+        const data = err.response?.data as { message?: string | string[] } | undefined;
+        if (data?.message) {
+          msg = Array.isArray(data.message) ? data.message.join(', ') : data.message;
+        } else if (err.message) {
+          msg = `${err.message} (Is backend running?)`;
+        }
+      } else if (err instanceof Error) {
+        msg = err.message;
+      }
       setError(msg);
       return false;
     } finally {
@@ -88,7 +111,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const logout = async () => {
-    socketService.disconnect();
+    socketService.disconnect(true);
     await removeStoredToken();
     setToken(null);
     setUser(null);

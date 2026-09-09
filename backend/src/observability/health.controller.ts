@@ -7,6 +7,7 @@ import {
 } from '@nestjs/terminus';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { MetricsService } from './metrics.service';
 
 @Controller('health')
 export class HealthController {
@@ -14,6 +15,7 @@ export class HealthController {
     private readonly health: HealthCheckService,
     private readonly prisma: PrismaService,
     private readonly redisService: RedisService,
+    private readonly metricsService: MetricsService,
   ) {}
 
   @Get()
@@ -37,6 +39,15 @@ export class HealthController {
         throw new HealthCheckError('Redis health check failed', {
           redis: { status: 'down' },
         });
+      },
+      async (): Promise<HealthIndicatorResult> => {
+        const activeConnections = await this.metricsService.getActiveWebsocketCount();
+        return {
+          websockets: {
+            status: 'up',
+            activeConnections,
+          },
+        };
       },
     ]);
   }

@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: friendmap-migration-seed
+  namespace: friendmap
+  labels:
+    app: friendmap-migration-seed
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: friendmap-migration-seed
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migration-seed
+          image: friendmap-backend:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - "npx prisma db push && node dist/prisma/seed.js"
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: friendmap-secrets
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: friendmap-secrets
+                  key: REDIS_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: friendmap-secrets
+                  key: JWT_SECRET
+            - name: NODE_ENV
+              value: "production"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
