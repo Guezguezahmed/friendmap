@@ -194,12 +194,12 @@ npm test
 ```
 
 All **39 automated tests across 6 suites** pass in ~3 seconds:
-- **`AuthService` ([`auth.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/auth/auth.service.spec.ts)):** Secure user registration, bcrypt password hashing, duplicate email/username collision rejections, login authentication, and JWT token issue/validation (94.87% coverage).
-- **`VisibilityService` ([`visibility.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/visibility/visibility.service.spec.ts)):** All 4 privacy modes (`GHOST`, `EVERYONE`, `SELECTED`, `EXCEPT`), non-friend rejection, and multi-viewer batch filtering.
-- **`SpeedCheck` ([`speed-check.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/location/utils/speed-check.spec.ts)):** Haversine distance calculations, anti-spoofing teleportation detection (>500 km/h), out-of-order timestamps, and clock drift tolerances.
-- **`LocationService` ([`location.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/location/location.service.spec.ts)):** GPS update ingestion, Redis cache eviction/writes, and history queries.
-- **`FriendsService` ([`friends.service.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/friends/friends.service.spec.ts)):** Bidirectional friendship acceptance, pending requests, and friend removal flows.
-- **Property-Based Fuzzing ([`visibility.property.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/visibility/visibility.property.spec.ts)):** Mathematical invariant proofs over 6,000+ randomized combinations via `fast-check`.
+- **`AuthService` ([`auth.service.spec.ts`](./backend/src/auth/auth.service.spec.ts)):** Secure user registration, bcrypt password hashing, duplicate email/username collision rejections, login authentication, and JWT token issue/validation (94.87% coverage).
+- **`VisibilityService` ([`visibility.service.spec.ts`](./backend/src/visibility/visibility.service.spec.ts)):** All 4 privacy modes (`GHOST`, `EVERYONE`, `SELECTED`, `EXCEPT`), non-friend rejection, and multi-viewer batch filtering.
+- **`SpeedCheck` ([`speed-check.spec.ts`](./backend/src/location/utils/speed-check.spec.ts)):** Haversine distance calculations, anti-spoofing teleportation detection (>500 km/h), out-of-order timestamps, and clock drift tolerances.
+- **`LocationService` ([`location.service.spec.ts`](./backend/src/location/location.service.spec.ts)):** GPS update ingestion, Redis cache eviction/writes, and history queries.
+- **`FriendsService` ([`friends.service.spec.ts`](./backend/src/friends/friends.service.spec.ts)):** Bidirectional friendship acceptance, pending requests, and friend removal flows.
+- **Property-Based Fuzzing ([`visibility.property.spec.ts`](./backend/src/visibility/visibility.property.spec.ts)):** Mathematical invariant proofs over 6,000+ randomized combinations via `fast-check`.
 
 ---
 
@@ -446,10 +446,10 @@ Engineering real-world systems surfaces non-obvious failure modes that unit test
 
 1. **Guard Execution Order Bug Collapsing Per-User Throttling to a Single IP:**
    - *Discovery:* NestJS global `APP_GUARD` instances execute before controller-scoped `@UseGuards(JwtAuthGuard)`. When `UserAwareThrottlerGuard` inspected `req.user.id`, `req.user` had not yet been populated, causing the throttler to fall back to client IP (`::1`). On local loopback tests, all 3,000 VUs were funneled into a single IP tracker key, instantly triggering 429 rejections once aggregate traffic passed 50,000 requests.
-   - *Architectural Fix:* Refactored [`UserAwareThrottlerGuard`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/common/guards/throttler.guard.ts) to decode the JWT Bearer token directly in `getTracker()`, decoupling user-quota resolution from global guard execution order.
+   - *Architectural Fix:* Refactored [`UserAwareThrottlerGuard`](./backend/src/common/guards/throttler.guard.ts) to decode the JWT Bearer token directly in `getTracker()`, decoupling user-quota resolution from global guard execution order.
 2. **Login Endpoint Throttle Starvation Funneling Virtual Users:**
    - *Discovery:* When 500 test accounts logged in via HTTP during test setup, an endpoint-level `@Throttle({ limit: 15 })` on `/auth/login` silently rejected 485 accounts. 500 VUs were then crammed onto only 15 tokens (~33 VUs sharing one user account), causing simultaneous conflicting coordinate updates and false anti-spoofing teleportation rejections.
-   - *Architectural Fix:* Created automated offline pre-signing tooling for 3,000 seeded database users ([`load-tokens.json`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/load-tokens.json)) guaranteeing strict 1:1 user-to-VU isolation.
+   - *Architectural Fix:* Created automated offline pre-signing tooling for 3,000 seeded database users (`load-tokens.json`) guaranteeing strict 1:1 user-to-VU isolation.
 3. **Movement Model Discontinuity (Teleportation vs. Trajectory):**
    - *Discovery:* Generating fresh random coordinates on each request caused simulated users to teleport miles across San Francisco in under 2 seconds, calculating speeds of 10,000+ km/h and rightfully tripping the anti-spoofing velocity guard.
    - *Fix:* Implemented stateful per-VU trajectory nudging (~11 meters per step, ~18 km/h), allowing the anti-spoofing engine to properly validate realistic movement.
@@ -460,7 +460,7 @@ Engineering real-world systems surfaces non-obvious failure modes that unit test
 
 Handwritten unit tests only verify the edge cases the engineer consciously anticipated. For a privacy-critical location sharing system, **a single leaky state combination is a fatal security flaw**. 
 
-We implemented property-based fuzz testing using **`fast-check`** ([`visibility.property.spec.ts`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/backend/src/visibility/visibility.property.spec.ts)) to mathematically verify authorization invariants across **6,000+ randomized combinations** of friendship states, sharing modes, and conflicting allow/block lists.
+We implemented property-based fuzz testing using **`fast-check`** ([`visibility.property.spec.ts`](./backend/src/visibility/visibility.property.spec.ts)) to mathematically verify authorization invariants across **6,000+ randomized combinations** of friendship states, sharing modes, and conflicting allow/block lists.
 
 ### How to Run:
 ```bash
@@ -523,7 +523,7 @@ FriendMap features production observability across the entire ingest and real-ti
 
 ## 12. Automated CI Pipeline with Real Services (GitHub Actions)
 
-We reject "mock tests" in CI that mask real relational or caching bugs. Our continuous integration workflow ([`.github/workflows/ci.yml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/.github/workflows/ci.yml)) spins up **real containerized PostgreSQL 16 and Redis 7 services** on every pull request and push to `main`:
+We reject "mock tests" in CI that mask real relational or caching bugs. Our continuous integration workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) spins up **real containerized PostgreSQL 16 and Redis 7 services** on every pull request and push to `main`:
 
 ```yaml
 services:
@@ -556,12 +556,9 @@ services:
 
 ---
 
-## 14. Reviewer Video Walkthrough (Loom Guide & Script Outline)
+## 14. End-to-End Walkthrough
 
-> **Loom Video Recording:** [Watch the FriendMap Technical Walkthrough (Loom Video)](https://www.loom.com/share/friendmap-demo-placeholder)
-> *(Replace placeholder URL with your uploaded Loom link)*
-
-### Recommended 5-Minute Presentation Outline
+### Guided 5-Minute Demo Flow
 
 ```text
 ⏱ 0:00 - 0:45 | ARCHITECTURE & ZERO-CONFIG DOCKER BOOT
@@ -615,19 +612,19 @@ services:
 > **`docker compose up -d` remains the primary, required, and canonical way to run FriendMap.**
 > The Kubernetes deployment path described below is an additional, advanced production architecture path provided to demonstrate enterprise container orchestration, declarative GitOps manifests, multi-replica horizontal pod autoscaling, and Ingress session stickiness.
 
-FriendMap includes a complete, production-ready Kubernetes configuration under the [`k8s/`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s) directory.
+FriendMap includes a complete, production-ready Kubernetes configuration under the [`k8s/`](./k8s) directory.
 
 ### 1. Manifests Overview
 
 | Manifest | Kind | Purpose & Architectural Notes |
 | :--- | :--- | :--- |
-| [`00-namespace.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/00-namespace.yaml) | `Namespace` | Logical boundary (`friendmap`) isolating all workloads, secrets, and services. |
-| [`secret.yaml.example`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/secret.yaml.example) | `Secret` | Declarative secret template for `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, and Postgres credentials. The actual `secret.yaml` is excluded via `.gitignore` to prevent credential leakage. |
-| [`01-postgres.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/01-postgres.yaml) | `Deployment`, `PVC`, `Service` | Single-replica PostgreSQL 16 with a 1Gi `PersistentVolumeClaim` (RWO) and `pg_isready` health probes. *(Note: A single-replica Deployment is sufficient for standalone Postgres; a `StatefulSet` with `volumeClaimTemplates` would be used if deploying a clustered primary-replica Postgres topology).* |
-| [`02-redis.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/02-redis.yaml) | `Deployment`, `Service` | Single-replica Redis 7 with liveness/readiness probes (`redis-cli ping`) backing the cross-pod Socket.IO Redis adapter. |
-| [`03-migration-job.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/03-migration-job.yaml) | `Job` | Decoupled one-time batch job executing `npx prisma db push && node dist/prisma/seed.js`. **Prevents race conditions:** In multi-replica Kubernetes deployments, having regular pods run migrations concurrently causes lock collisions. Running migrations as a pre-deploy Kubernetes Job guarantees exactly-once execution. |
-| [`04-backend.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/04-backend.yaml) | `Deployment`, `Service` | Horizontally scalable NestJS backend with **2 replicas**, HTTP readiness/liveness probes pointing at `/health`, CPU/memory limits, and internal ClusterIP Service. Pods execute purely `node dist/src/main.js` with zero migration logic. |
-| [`05-ingress.yaml`](file:///Users/ahmedguezguez/.gemini/antigravity-ide/scratch/FriendMap/k8s/05-ingress.yaml) | `Ingress` | Ingress-NGINX routing to the backend service with WebSocket upgrades and **cookie-based session affinity** (`nginx.ingress.kubernetes.io/affinity: "cookie"`). |
+| [`00-namespace.yaml`](./k8s/00-namespace.yaml) | `Namespace` | Logical boundary (`friendmap`) isolating all workloads, secrets, and services. |
+| [`secret.yaml.example`](./k8s/secret.yaml.example) | `Secret` | Declarative secret template for `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, and Postgres credentials. The actual `secret.yaml` is excluded via `.gitignore` to prevent credential leakage. |
+| [`01-postgres.yaml`](./k8s/01-postgres.yaml) | `Deployment`, `PVC`, `Service` | Single-replica PostgreSQL 16 with a 1Gi `PersistentVolumeClaim` (RWO) and `pg_isready` health probes. *(Note: A single-replica Deployment is sufficient for standalone Postgres; a `StatefulSet` with `volumeClaimTemplates` would be used if deploying a clustered primary-replica Postgres topology).* |
+| [`02-redis.yaml`](./k8s/02-redis.yaml) | `Deployment`, `Service` | Single-replica Redis 7 with liveness/readiness probes (`redis-cli ping`) backing the cross-pod Socket.IO Redis adapter. |
+| [`03-migration-job.yaml`](./k8s/03-migration-job.yaml) | `Job` | Decoupled one-time batch job executing `npx prisma db push && node dist/prisma/seed.js`. **Prevents race conditions:** In multi-replica Kubernetes deployments, having regular pods run migrations concurrently causes lock collisions. Running migrations as a pre-deploy Kubernetes Job guarantees exactly-once execution. |
+| [`04-backend.yaml`](./k8s/04-backend.yaml) | `Deployment`, `Service` | Horizontally scalable NestJS backend with **2 replicas**, HTTP readiness/liveness probes pointing at `/health`, CPU/memory limits, and internal ClusterIP Service. Pods execute purely `node dist/src/main.js` with zero migration logic. |
+| [`05-ingress.yaml`](./k8s/05-ingress.yaml) | `Ingress` | Ingress-NGINX routing to the backend service with WebSocket upgrades and **cookie-based session affinity** (`nginx.ingress.kubernetes.io/affinity: "cookie"`). |
 
 ### 2. Why Cookie-Based Session Affinity in Kubernetes?
 In standalone NGINX (`nginx.conf`), `ip_hash` pins clients to backend replicas. In Kubernetes and cloud environments:

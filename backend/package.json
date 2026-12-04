@@ -2,7 +2,7 @@
   "name": "friendmap-backend",
   "version": "1.0.0",
   "description": "FriendMap Real-Time Location Sharing Backend",
-  "author": "Candidate",
+  "author": "Ahmed Guezguez",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
